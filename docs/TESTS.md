@@ -1,0 +1,38 @@
+# Acceptance tests and evidence
+
+Use a disposable local database. Sara Bakes (sara-bakes, Free) and Cocoa House (cocoa-house, Premium for final reporting) each have a different owner. Use a third admin account. Seed Cocoa’s 2 lb Fudge at PKR 2,800 and Central delivery at 250. Choose tomorrow in Karachi for all valid cases. Use only demo contact details and sample photos. Keep only two delivered orders in the reporting fixture. Run other cases on separate data.
+
+| ID | Action | Expected observation |
+|---|---|---|
+| T01 | Start app, reload /login and fetch /api/health | Page loads and API returns JSON 200. Unknown API returns 404. |
+| T02 | Sign in, refresh, sign out, try admin as owner | Session persists until logout. Admin access denied. |
+| T03 | Submit a duplicate slug, publish pending, approve and publish | 409 duplicate. Hidden until approved and published. |
+| T04 | Use Sara session for Cocoa owner data and edit | No Cocoa data returned or changed. |
+| T05 | Create five active Free products, attempt a sixth and reactivation | Limit enforced both times. Archive one to free a place. |
+| T06 | Upload valid photo, invalid bytes, oversized file and foreign media ID | Only valid owned photo attaches. |
+| T07 | Change accent, weight and shop then return | Correct theme, price and separate cart restored. |
+| T08 | Use keyboard and phone width then desktop | No trapped focus or horizontal overflow. |
+| T09 | Order one Fudge to Central then preview pickup | Delivery 3050. Pickup 2800. |
+| T10 | Submit stale price, past date and unsupported area | Clear rejection with no stored order. |
+| T11 | Repeat same checkout key, then reuse with different payload | One order. Conflicting payload rejected. |
+| T12 | Edit menu after checkout and move confirmed to preparing | Order keeps original price and timeline adds one event. |
+| T13 | Try invalid tracking credential, then valid link | No private data on invalid. Valid shows scoped timeline. |
+| T14 | Submit custom brief on Free then Pro, quote 5100 with 2550 deposit | Free blocked. Pro customer sees correct inclusive price. |
+| T15 | Accept twice in parallel. Separately decline and expire quotes | Exactly one linked order. Declined and expired cannot convert. |
+| T16 | Upload proof, reject, upload again and verify 2550 once | Due remains 5100 until verification then 2550. |
+| T17 | Attempt unpaid delivery then collect remaining cash and complete | First blocked. Verified total 5100. Extra payment blocked. |
+| T18 | Complete both orders in Cocoa, check dashboard | 3050 + 5100 = 8150 delivered. Sara zero. |
+| T19 | Downgrade and suspend then reinstate | History retained. New restricted work blocked. Public visibility follows rules. |
+| T20 | Fresh local migrations then simulate a failed batch in a test fixture | No orphan order. Build and regression suite pass. |
+| T21 | Hosted URL, reload nested route, upload demo photo and track order | Remote API, D1 and R2 work. No private uploads exposed publicly. |
+
+## Results log
+
+All checks begin unrun. Add one row per execution. Use Pass, Fail, Blocked or Unrun. Attach redacted evidence only.
+
+| Date | Build | Environment | ID | Actual result | Status | Evidence or issue |
+|---|---|---|---|---|---|---|
+| 2026-12-15 | Phase 01 (`vite build` exit 0) | Local Windows (`Node v26.15.0`) | T01 | `tsc -b`, `oxlint`, `vite build`, and Vitest (`6/6` in `tests/worker.test.ts` & `tests/plans.test.ts`) pass. Live `npm run dev` & `wrangler dev` exit 1 (`Error: write EOF`) because `workerd.exe` exits `-1073741515` (missing `C:\Windows\System32\vcruntime140_1.dll`). | Blocked | Earlier agent run before local VC++ runtime fix; see reconciled pass row below. |
+| 2026-12-15 | Phase 01 (`vite build` exit 0) | Local Windows (`http://localhost:5173/`) | T01 | Earlier `workerd.exe` / `vcruntime140_1.dll` blocker resolved locally. Student manually verified: home renders at `http://localhost:5173/`, `/login` reloads cleanly, `/api/health` returns JSON with `"ok": true`, and `/api/unknown` returns JSON 404 with `NOT_FOUND`. | Pass | Student manual browser verification at `http://localhost:5173/` + automated Vitest (`6/6`) and `vite build` (exit 0). |
+
+For a defect record exact inputs, expected result, observed result, minimal fix, regression test and retest. Use fixtures to test handlers and a real local Worker integration for D1 behavior.

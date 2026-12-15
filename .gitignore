@@ -1,0 +1,18 @@
+# Secrets and local environment
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+
+# Dependencies and build outputs
+node_modules/
+dist/
+.wrangler/
+.vite/
+*.tsbuildinfo
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
