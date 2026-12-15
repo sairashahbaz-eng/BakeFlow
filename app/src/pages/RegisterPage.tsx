@@ -1,30 +1,31 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { toSlugPreview } from "../../shared/plans.ts";
+import { Link, useNavigate } from "react-router-dom";
+import { authClient } from "../lib/auth-client.ts";
+import { useAuth } from "../lib/auth-hook.ts";
 
 interface RegisterErrors {
-  ownerName?: string;
+  name?: string;
   email?: string;
   password?: string;
-  bakeryName?: string;
 }
 
 export function RegisterPage() {
-  const [ownerName, setOwnerName] = useState("");
+  const { refreshMe } = useAuth();
+  const navigate = useNavigate();
+
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [bakeryName, setBakeryName] = useState("");
   const [errors, setErrors] = useState<RegisterErrors>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const slugPreview = toSlugPreview(bakeryName);
-
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextErrors: RegisterErrors = {};
 
-    if (ownerName.trim().length < 2) {
-      nextErrors.ownerName = "Enter the bakery owner name (at least 2 characters).";
+    if (name.trim().length < 2) {
+      nextErrors.name = "Enter your full name (at least 2 characters).";
     }
     if (!email.trim() || !email.includes("@")) {
       nextErrors.email = "Enter a valid email address.";
@@ -32,90 +33,80 @@ export function RegisterPage() {
     if (password.length < 8) {
       nextErrors.password = "Choose a password of at least 8 characters.";
     }
-    if (slugPreview.length < 3) {
-      nextErrors.bakeryName = "Enter a bakery name that produces at least a 3-letter slug.";
-    }
 
     setErrors(nextErrors);
+    setServerError(null);
     if (Object.keys(nextErrors).length > 0) {
-      setNotice(null);
       return;
     }
 
-    setNotice(
-      `Form validated for slug "/store/${slugPreview}". Account and store creation persist to D1 in Phases 02–03.`
-    );
+    setSubmitting(true);
+    try {
+      const result = await authClient.signUp.email({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+      });
+
+      if (result.error) {
+        setServerError(result.error.message ?? "Registration failed. Try another email.");
+        return;
+      }
+
+      await refreshMe();
+      navigate("/dashboard");
+    } catch (err) {
+      setServerError(
+        err instanceof Error ? err.message : "Could not create account right now."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
     <section className="bf-form-panel" aria-labelledby="register-heading">
       <div className="bf-card">
-        <p className="bf-eyebrow">Bakery onboarding preview</p>
+        <p className="bf-eyebrow">Bakery owner signup</p>
         <h1
           id="register-heading"
           className="bf-h1"
           style={{ fontSize: "2rem", marginBottom: 0 }}
         >
-          Create my bakery
+          Create owner account
         </h1>
 
-        <div className="bf-status bf-status-warn" role="note">
-          <span>
-            Phase 01 route shell: inputs and slug preview work locally. Persistence and
-            admin approval are implemented in Phases 02–03.
-          </span>
-        </div>
+        <p className="bf-hint">
+          Public registration always creates a bakery owner account. Bakery slug setup
+          continues in Phase 03.
+        </p>
 
-        <form className="bf-form" onSubmit={handleSubmit} noValidate>
+        <form className="bf-form" onSubmit={(e) => void handleSubmit(e)} noValidate>
           <div className="bf-field">
-            <label htmlFor="reg-owner" className="bf-label">
-              Owner name
+            <label htmlFor="reg-name" className="bf-label">
+              Owner full name
             </label>
             <input
-              id="reg-owner"
-              name="ownerName"
+              id="reg-name"
+              name="name"
               type="text"
               autoComplete="name"
               className="bf-input"
-              value={ownerName}
-              onChange={(e) => setOwnerName(e.target.value)}
-              aria-invalid={errors.ownerName ? "true" : undefined}
-              aria-describedby={errors.ownerName ? "reg-owner-error" : undefined}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              aria-invalid={errors.name ? "true" : undefined}
+              aria-describedby={errors.name ? "reg-name-error" : undefined}
             />
-            {errors.ownerName && (
-              <p id="reg-owner-error" className="bf-field-error">
-                {errors.ownerName}
+            {errors.name && (
+              <p id="reg-name-error" className="bf-field-error">
+                {errors.name}
               </p>
             )}
           </div>
 
           <div className="bf-field">
-            <label htmlFor="reg-bakery" className="bf-label">
-              Bakery name
-            </label>
-            <input
-              id="reg-bakery"
-              name="bakeryName"
-              type="text"
-              className="bf-input"
-              placeholder="e.g. Cocoa House"
-              value={bakeryName}
-              onChange={(e) => setBakeryName(e.target.value)}
-              aria-invalid={errors.bakeryName ? "true" : undefined}
-              aria-describedby="reg-slug-preview"
-            />
-            <p id="reg-slug-preview" className="bf-hint">
-              Store URL preview:{" "}
-              <code className="bf-code">/store/{slugPreview || "your-bakery"}</code>
-            </p>
-            {errors.bakeryName && (
-              <p className="bf-field-error">{errors.bakeryName}</p>
-            )}
-          </div>
-
-          <div className="bf-field">
             <label htmlFor="reg-email" className="bf-label">
-              Owner email
+              Email address
             </label>
             <input
               id="reg-email"
@@ -157,15 +148,15 @@ export function RegisterPage() {
             )}
           </div>
 
-          {notice && (
-            <div className="bf-status bf-status-success" role="status">
-              <span>{notice}</span>
+          {serverError && (
+            <div className="bf-status bf-status-error" role="alert">
+              <span>{serverError}</span>
             </div>
           )}
 
           <div className="bf-actions">
-            <button type="submit" className="bf-btn bf-btn-primary">
-              Preview registration
+            <button type="submit" className="bf-btn bf-btn-primary" disabled={submitting}>
+              {submitting ? "Creating account..." : "Create account"}
             </button>
             <Link to="/login" className="bf-btn bf-btn-secondary">
               Already registered? Login

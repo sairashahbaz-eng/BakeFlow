@@ -10,10 +10,10 @@ type HealthState =
 
 const NAVIGATION_SPACES = [
   {
-    space: "Platform & Onboarding",
-    phase: "Active in Phase 01 (Auth in Phase 02–03)",
+    space: "Platform & Identity",
+    phase: "Active in Phase 02",
     routes: ["/", "/demos", "/login", "/register"],
-    summary: "Landing page, demo showcase, owner sign-in, and bakery registration.",
+    summary: "Landing page, demo showcase, Better Auth owner sign-in, and owner registration.",
   },
   {
     space: "Customer Storefront",
@@ -23,9 +23,9 @@ const NAVIGATION_SPACES = [
   },
   {
     space: "Owner Dashboard & Admin",
-    phase: "Scheduled for Phases 02–10",
-    routes: ["/setup", "/dashboard", "/admin"],
-    summary: "Menu, delivery areas, order queue, payment review, reports, and platform approvals.",
+    phase: "Protected routes active in Phase 02 (data in Phases 03–10)",
+    routes: ["/dashboard", "/admin", "/setup"],
+    summary: "Owner session dashboard, admin aggregate summary, and upcoming store workflows.",
   },
 ] as const;
 

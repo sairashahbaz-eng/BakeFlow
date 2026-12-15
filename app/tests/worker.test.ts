@@ -4,7 +4,9 @@ import worker, { createApp } from "../worker/index.ts";
 describe("Worker API routes (Phase 01)", () => {
   it("returns ok JSON 200 on GET /api/health", async () => {
     const app = createApp();
-    const res = await app.request("/api/health", undefined, { ENVIRONMENT: "local" });
+    const res = await app.request("/api/health", undefined, {
+      ENVIRONMENT: "local",
+    } as never);
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/json");
@@ -16,7 +18,7 @@ describe("Worker API routes (Phase 01)", () => {
       data: {
         ok: true,
         service: "bakeflow",
-        phase: "01-foundation",
+        phase: "02-identity",
         environment: "local",
       },
     });
@@ -25,7 +27,7 @@ describe("Worker API routes (Phase 01)", () => {
   it("defaults environment to local when binding is omitted", async () => {
     const res = await worker.fetch(
       new Request("http://127.0.0.1/api/health"),
-      {},
+      {} as never,
       {} as ExecutionContext
     );
 

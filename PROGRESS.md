@@ -5,7 +5,7 @@ All website work starts pending. Update after observing results.
 | Phase | Weeks | Status | Evidence / blocker |
 |---|---|---|---|
 | [01 Local React and Worker setup](phases/01-foundation.md) | 1–2 | Done | `tsc -b`, `oxlint`, `vite build`, and 6 Vitest tests pass. Earlier `vcruntime140_1.dll` / `workerd.exe` blocker resolved; student verified T01 at `http://localhost:5173/` (`/`, `/login` reload, `/api/health` `"ok": true`, `/api/unknown` 404 `NOT_FOUND`). |
-| [02 Local D1 and owner authentication](phases/02-identity.md) | 3 | Pending | — |
+| [02 Local D1 and owner authentication](phases/02-identity.md) | 3 | Done | `better-auth@1.7.30` + `kysely-d1@0.4.0` mounted; `0001_auth.sql` & `0002_admins.sql` applied locally; `tsc -b`, `oxlint`, `vite build`, 9/9 Vitest tests, and live `http://localhost:5173/` T02 HTTP checks pass. |
 | [03 Onboarding and approval](phases/03-stores.md) | 4 | Pending | — |
 | [04 Menu, delivery areas and media](phases/04-catalog.md) | 5 | Pending | — |
 | [05 Customer storefront and themes](phases/05-storefront.md) | 6 | Pending | — |
@@ -67,4 +67,42 @@ All website work starts pending. Update after observing results.
   - `/login` reloads cleanly without 404 (confirming `single-page-application` fallback).
   - `/api/health` returns JSON with `"ok": true`.
   - `/api/unknown` returns JSON 404 with `NOT_FOUND` (confirming `run_worker_first: ["/api/*"]` and Hono JSON 404 handler).
+
+### Handoff — Phase 02 (2026-12-15)
+
+- **Date, phase, commit, environment:** 2026-12-15, Phase 02 (`phases/02-identity.md`), uncommitted workspace, Local Windows + Local D1 (`bakeflow-demo`, no remote resources modified).
+- **Installed & pinned versions:**
+  - `better-auth@1.7.30`, `kysely@0.29.9`, `kysely-d1@0.4.0`, `@cloudflare/workers-types@^5.20261214.1`
+  - Existing Phase 01 packages unchanged (`react ^19.3.1`, `hono ^5.0.3`, `react-router-dom ^7.18.7`, `zod ^4.6.7`, `vite ^8.4.0`, `wrangler ^4.173.1`, `vitest ^5.1.2`, `typescript ~7.0.2`, `oxlint ^1.94.0`).
+- **Relevant files changed/created:**
+  - `app/wrangler.jsonc` (`nodejs_compat`, local `DB` binding `bakeflow-demo`, `migrations_dir: "migrations"`), `app/package.json`, `app/package-lock.json`, `app/README.md` (local setup + admin provisioning guide)
+  - Secrets: `app/.dev.vars.example` (committed safe template), `app/.dev.vars` (git-ignored local secrets only)
+  - Migrations: `app/migrations/0001_auth.sql` (generated offline from `better-auth@1.7.30` Kysely SQLite schema), `app/migrations/0002_admins.sql` (`admins` table)
+  - Worker & auth: `app/worker/auth/index.ts`, `app/worker/auth/guards.ts`, `app/worker/db/admins.ts`, `app/worker/index.ts`, `app/worker-configuration.d.ts`
+  - Frontend: `app/src/lib/auth-client.ts`, `app/src/lib/auth-hook.ts`, `app/src/lib/auth-context.tsx`, `app/src/lib/api.ts`, `app/src/components/Layout.tsx`, `app/src/pages/LoginPage.tsx`, `app/src/pages/RegisterPage.tsx`, `app/src/pages/DashboardPage.tsx`, `app/src/pages/AdminPage.tsx`, `app/src/pages/HomePage.tsx`, `app/src/App.tsx`, `app/src/index.css`
+  - Tests & config: `app/tsconfig.json`, `app/tsconfig.worker.json`, `app/tsconfig.test.json`, `app/tests/helpers/mock-d1.ts`, `app/tests/auth.test.ts`, `app/tests/worker.test.ts`
+  - Docs: `PROGRESS.md`, `docs/TESTS.md`
+- **Commands & observed outputs:**
+  - `npx.cmd wrangler d1 migrations apply bakeflow-demo --local` → Exit `0` (`0001_auth.sql` and `0002_admins.sql` applied).
+  - `npx.cmd wrangler d1 execute bakeflow-demo --local --command "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"` → Exit `0` (`account`, `admins`, `d1_migrations`, `session`, `sqlite_sequence`, `user`, `verification`).
+  - `npm.cmd run typecheck` (`tsc -b`) → Exit `0`.
+  - `npm.cmd test` (`vitest run`) → Exit `0` (3 files, **9/9 tests passed**: `plans.test.ts` 3/3, `worker.test.ts` 3/3, `auth.test.ts` 3/3).
+  - `npm.cmd run lint` (`oxlint`) → Exit `0` (0 warnings, 0 errors across 26 files).
+  - `npm.cmd run build` (`tsc -b && vite build`) → Exit `0`.
+  - Live `T02` HTTP verification against `npm.cmd run dev` (`http://localhost:5173/`) + local D1 → Exit `0`:
+    - Seeded fictional users `sara@bakeflow.local`, `cocoa@bakeflow.local`, `admin@bakeflow.local` via `/api/auth/sign-up/email`.
+    - Provisioned `admin@bakeflow.local` (`0CWPJHD28eE1AlaEqYkCO3fju5znuby9`) into `admins` via `wrangler d1 execute --local`.
+    - `sara@bakeflow.local`: login `200`, repeated `/api/me` `200` (`role: "owner"`), `/api/owner/dashboard` `200`, `/api/admin/summary` `403` (`FORBIDDEN`), sign-out `200`, post-logout `/api/me` & `/api/owner/dashboard` `401`.
+    - `admin@bakeflow.local`: `/api/me` `200` (`role: "admin"`), `/api/admin/summary` `200` (`{ usersCount: 3, adminsCount: 1, bakeriesCount: 0 }`).
+- **Test IDs & evidence:**
+  - `T02`: **Pass** (automated Vitest `tests/auth.test.ts` + live HTTP/D1 verification at `http://localhost:5173/`). Visual browser click-through instructions provided to student.
+- **Decisions:**
+  - Chose `better-auth@1.7.30` with `kysely@0.29.9` + `kysely-d1@0.4.0` (`nodejs_compat` enabled) so auth uses D1 natively without an extra ORM on business tables.
+  - Generated `0001_auth.sql` offline via `better-auth/db/migration`'s `getMigrations` (`compileMigrations()`) against an in-memory SQLite dialect, keeping `0002_admins.sql` separate per `AGENTS.md`.
+  - Removed any public role selector from `/register`; admin assignment is strictly via the `admins` table and documented CLI provisioning in `app/README.md`.
+- **Blockers & next exact task:**
+  - **Blockers:** None (temporary daemon dev server stopped after checks so port `5173` is free for user).
+  - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `T02` in browser, commits Phase 02 from `BakeFlow/` root, and then starts Phase 03 (`phases/03-stores.md`) when ready.
+- **Student explanation:**
+  - Better Auth stores user accounts, password hashes, and session cookies in local D1 (`user`, `account`, `session`). Every public signup only creates a normal owner; the Worker checks the separate `admins` table by `user_id` on the server so a normal owner gets HTTP `403` on `/api/admin/summary`, and signing out deletes the session so refresh/dashboard calls return `401`.
 

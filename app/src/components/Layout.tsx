@@ -1,11 +1,20 @@
 import type { ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
+import { useAuth } from "../lib/auth-hook.ts";
 
 interface LayoutProps {
   children: ReactNode;
 }
 
 export function Layout({ children }: LayoutProps) {
+  const { me, loading, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  async function handleSignOut() {
+    await signOut();
+    navigate("/login");
+  }
+
   return (
     <div className="bf-shell">
       <a className="skip-link" href="#main-content">
@@ -28,12 +37,37 @@ export function Layout({ children }: LayoutProps) {
             <NavLink to="/demos" className="bf-nav-link">
               Demo bakeries
             </NavLink>
-            <NavLink to="/login" className="bf-nav-link">
-              Login
-            </NavLink>
-            <NavLink to="/register" className="bf-nav-link bf-nav-cta">
-              Create my bakery
-            </NavLink>
+
+            {!loading && !me && (
+              <>
+                <NavLink to="/login" className="bf-nav-link">
+                  Login
+                </NavLink>
+                <NavLink to="/register" className="bf-nav-link bf-nav-cta">
+                  Create account
+                </NavLink>
+              </>
+            )}
+
+            {me && (
+              <>
+                <NavLink to="/dashboard" className="bf-nav-link">
+                  Dashboard
+                </NavLink>
+                {me.role === "admin" && (
+                  <NavLink to="/admin" className="bf-nav-link bf-nav-admin">
+                    Admin
+                  </NavLink>
+                )}
+                <button
+                  type="button"
+                  className="bf-btn bf-btn-secondary"
+                  onClick={() => void handleSignOut()}
+                >
+                  Sign out
+                </button>
+              </>
+            )}
           </nav>
         </div>
       </header>
@@ -45,8 +79,8 @@ export function Layout({ children }: LayoutProps) {
       <footer className="bf-footer">
         <div className="bf-container">
           <p style={{ margin: 0 }}>
-            BakeFlow student prototype &bull; Phase 01 Local React &amp; Cloudflare Worker Foundation.
-            Fictional demo pricing in PKR; no live payments or production data.
+            BakeFlow student prototype &bull; Phase 02 Local D1 &amp; Better Auth. Fictional
+            demo accounts and pricing in PKR; no live payments or production data.
           </p>
         </div>
       </footer>

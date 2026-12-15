@@ -152,6 +152,31 @@ a {
   color: #ffffff;
 }
 
+.bf-nav-admin {
+  background: var(--bf-ink);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.bf-nav-admin:hover,
+.bf-nav-admin[aria-current="page"] {
+  background: #0f0d12;
+  color: #ffffff;
+}
+
+.bf-admin-banner {
+  background: var(--bf-ink);
+  color: #ffffff;
+  border-radius: var(--bf-radius);
+  padding: 16px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
 .bf-main {
   flex: 1;
   padding: 24px 0 48px;

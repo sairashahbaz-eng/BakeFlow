@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { authClient } from "../lib/auth-client.ts";
+import { useAuth } from "../lib/auth-hook.ts";
 
 interface LoginErrors {
   email?: string;
@@ -7,12 +9,16 @@ interface LoginErrors {
 }
 
 export function LoginPage() {
+  const { me, refreshMe } = useAuth();
+  const navigate = useNavigate();
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<LoginErrors>({});
-  const [notice, setNotice] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextErrors: LoginErrors = {};
 
@@ -24,32 +30,56 @@ export function LoginPage() {
     }
 
     setErrors(nextErrors);
+    setServerError(null);
     if (Object.keys(nextErrors).length > 0) {
-      setNotice(null);
       return;
     }
 
-    setNotice(
-      "Validation passed. Real Better Auth sign-in against local D1 will be connected in Phase 02."
-    );
+    setSubmitting(true);
+    try {
+      const result = await authClient.signIn.email({
+        email: email.trim(),
+        password,
+      });
+
+      if (result.error) {
+        setServerError(result.error.message ?? "Invalid email or password.");
+        return;
+      }
+
+      const nextMe = await refreshMe();
+      navigate(nextMe?.role === "admin" ? "/admin" : "/dashboard");
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : "Could not sign in right now.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
     <section className="bf-form-panel" aria-labelledby="login-heading">
       <div className="bf-card">
-        <p className="bf-eyebrow">Owner &amp; admin access</p>
-        <h1 id="login-heading" className="bf-h1" style={{ fontSize: "2rem", marginBottom: 0 }}>
+        <p className="bf-eyebrow">Owner &amp; admin sign-in</p>
+        <h1
+          id="login-heading"
+          className="bf-h1"
+          style={{ fontSize: "2rem", marginBottom: 0 }}
+        >
           Sign in to BakeFlow
         </h1>
 
-        <div className="bf-status bf-status-warn" role="note">
-          <span>
-            Phase 01 route shell: reloading <code className="bf-code">/login</code> is
-            verified here. Session auth arrives in Phase 02.
-          </span>
-        </div>
+        {me && (
+          <div className="bf-status bf-status-success" role="status">
+            <span>
+              Signed in as <strong>{me.user.email}</strong> ({me.role}).
+            </span>
+            <Link to="/dashboard" className="bf-btn bf-btn-secondary">
+              Go to dashboard
+            </Link>
+          </div>
+        )}
 
-        <form className="bf-form" onSubmit={handleSubmit} noValidate>
+        <form className="bf-form" onSubmit={(e) => void handleSubmit(e)} noValidate>
           <div className="bf-field">
             <label htmlFor="login-email" className="bf-label">
               Email address
@@ -94,18 +124,18 @@ export function LoginPage() {
             )}
           </div>
 
-          {notice && (
-            <div className="bf-status bf-status-success" role="status">
-              <span>{notice}</span>
+          {serverError && (
+            <div className="bf-status bf-status-error" role="alert">
+              <span>{serverError}</span>
             </div>
           )}
 
           <div className="bf-actions">
-            <button type="submit" className="bf-btn bf-btn-primary">
-              Continue
+            <button type="submit" className="bf-btn bf-btn-primary" disabled={submitting}>
+              {submitting ? "Signing in..." : "Sign in"}
             </button>
             <Link to="/register" className="bf-btn bf-btn-secondary">
-              Create my bakery
+              Create owner account
             </Link>
           </div>
         </form>
