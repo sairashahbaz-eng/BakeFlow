@@ -6,7 +6,7 @@ All website work starts pending. Update after observing results.
 |---|---|---|---|
 | [01 Local React and Worker setup](phases/01-foundation.md) | 1–2 | Done | `tsc -b`, `oxlint`, `vite build`, and 6 Vitest tests pass. Earlier `vcruntime140_1.dll` / `workerd.exe` blocker resolved; student verified T01 at `http://localhost:5173/` (`/`, `/login` reload, `/api/health` `"ok": true`, `/api/unknown` 404 `NOT_FOUND`). |
 | [02 Local D1 and owner authentication](phases/02-identity.md) | 3 | Done | `better-auth@1.7.30` + `kysely-d1@0.4.0` mounted; `0001_auth.sql` & `0002_admins.sql` applied locally; `tsc -b`, `oxlint`, `vite build`, 9/9 Vitest tests, and live `http://localhost:5173/` T02 HTTP checks pass. |
-| [03 Onboarding and approval](phases/03-stores.md) | 4 | Pending | — |
+| [03 Onboarding and approval](phases/03-stores.md) | 4 | Done | `0003_bakeries.sql` applied locally; `tsc -b` (0), `oxlint` (0), `vite build` (0), 12/12 Vitest tests (incl. T03/T04), manual browser verification (`sara-bakes` & `cocoa-house`), and live duplicate-slug `409 DUPLICATE_SLUG` check pass. |
 | [04 Menu, delivery areas and media](phases/04-catalog.md) | 5 | Pending | — |
 | [05 Customer storefront and themes](phases/05-storefront.md) | 6 | Pending | — |
 | [06 Guest cart and checkout](phases/06-checkout.md) | 7 | Pending | — |
@@ -105,4 +105,40 @@ All website work starts pending. Update after observing results.
   - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `T02` in browser, commits Phase 02 from `BakeFlow/` root, and then starts Phase 03 (`phases/03-stores.md`) when ready.
 - **Student explanation:**
   - Better Auth stores user accounts, password hashes, and session cookies in local D1 (`user`, `account`, `session`). Every public signup only creates a normal owner; the Worker checks the separate `admins` table by `user_id` on the server so a normal owner gets HTTP `403` on `/api/admin/summary`, and signing out deletes the session so refresh/dashboard calls return `401`.
+
+### Handoff — Phase 03 (2026-12-16)
+
+- **Date, phase, commit, environment:** 2026-12-16, Phase 03 (`phases/03-stores.md`), uncommitted workspace, Local Windows + Local D1 (`bakeflow-demo`, `http://localhost:5173/`, no remote resources modified).
+- **Versions:** Same pinned dependencies from Phases 01–02 (`better-auth@1.7.30`, `kysely@0.29.9`, `kysely-d1@0.4.0`, `hono@^5.0.3`, `react@^19.3.1`, `react-router-dom@^7.18.7`, `zod@^4.6.7`, `vite@^8.4.0`, `wrangler@^4.173.1`, `vitest@^5.1.2`, `typescript~7.0.2`, `oxlint@^1.94.0`).
+- **Relevant files changed/created in Phase 03:**
+  - Migration & repository: `app/migrations/0003_bakeries.sql` (`bakeries` table, unique `owner_id` & `slug`, status/published/plan CHECK constraints), `app/worker/db/bakeries.ts`
+  - Shared schemas & Worker routes: `app/shared/bakery.ts`, `app/shared/plans.ts`, `app/worker/index.ts` (`/api/bakery`, `/api/owner/store`, `/api/owner/dashboard`, `/api/me`, `/api/admin/summary`, `/api/admin/bakeries`, `/api/admin/bakeries/:id`, `/api/stores`, `/api/stores/:slug`)
+  - Frontend: `app/src/lib/api.ts`, `app/src/pages/SetupPage.tsx`, `app/src/pages/StorefrontPage.tsx`, `app/src/pages/DashboardPage.tsx`, `app/src/pages/AdminPage.tsx`, `app/src/pages/DemosPage.tsx`, `app/src/pages/HomePage.tsx`, `app/src/components/Layout.tsx`, `app/src/App.tsx`, `app/src/index.css`
+  - Tests: `app/tests/helpers/mock-d1.ts`, `app/tests/plans.test.ts`, `app/tests/worker.test.ts`, `app/tests/auth.test.ts`, `app/tests/stores.test.ts`
+  - Docs: `PROGRESS.md`, `docs/TESTS.md`
+- **Commands & observed outputs:**
+  - `npx.cmd wrangler d1 migrations apply bakeflow-demo --local` → Exit `0` (`0003_bakeries.sql` applied; `bakeries` table verified).
+  - `npm.cmd run typecheck` (`tsc -b`) → Exit `0`.
+  - `npm.cmd test` (`vitest run`) → Exit `0` (4 files, **12/12 tests passed**: `plans.test.ts` 3/3, `worker.test.ts` 3/3, `auth.test.ts` 3/3, `stores.test.ts` 3/3 covering `T03` & `T04`).
+  - `npm.cmd run lint` (`oxlint`) → Exit `0` (0 warnings, 0 errors across 31 files).
+  - `npm.cmd run build` (`tsc -b && vite build`) → Exit `0`.
+  - Live `http://localhost:5173/` + local D1 verification:
+    - Student manual verification: Sara Bakes (`sara-bakes`) registered, approved by admin, published by owner, and verified on storefront; then suspended by admin and confirmed unavailable publicly; Cocoa House (`cocoa-house`) created via separate owner account (`cocoa@bakeflow.local`), approved by admin on `premium` plan, published, and verified in public directory; Sara Owner confirmed to see only `Sara Bakes`, not `Cocoa House`.
+    - Live duplicate-slug API check (`POST http://localhost:5173/api/bakery` with `slug: "sara-bakes"`):
+      - Existing Cocoa Owner (`cocoa@bakeflow.local`, already owning `cocoa-house`) → HTTP `409` `{"error":{"code":"ALREADY_EXISTS","message":"Each owner account may create only one bakery."}}`.
+      - Authenticated account with no bakery (`admin@bakeflow.local`) → HTTP `409` `{"error":{"code":"DUPLICATE_SLUG","message":"This bakery slug is already taken.","fields":{"slug":"This slug is already in use. Choose a different one."}}}`.
+      - Read-only `SELECT` on `bakeries` confirmed `cocoa-house` (`approved`, `published: 1`, `premium`) and `sara-bakes` (`suspended`, `published: 1`, `free`) remained unchanged.
+    - Read-only public API check: `GET /api/health` → `200`; `GET /api/stores` → `200` (lists `cocoa-house`, excludes suspended `sara-bakes`); `GET /api/stores/sara-bakes` → `404`; `GET /api/stores/cocoa-house` → `200`.
+- **Test IDs & evidence:**
+  - `T03`: **Pass** (`tests/stores.test.ts` + student manual session + live `409 DUPLICATE_SLUG` / `404` suspended check).
+  - `T04`: **Pass** (`tests/stores.test.ts` + student manual session confirming Sara Owner sees only `Sara Bakes` and `Cocoa House` stays isolated).
+  - See `docs/TESTS.md` Results log.
+- **Decisions & remaining limitations:**
+  - Preserved `published` flag across `suspend` / `reinstate` so suspension hides the public store and blocks owner edits (`403 STORE_SUSPENDED`), while reinstatement restores prior publication state (`docs/SCOPE.md`).
+  - **Remaining limitations:** `sara-bakes` remains in `suspended` status in local D1 from the student's manual suspension verification (so it stays hidden until reinstated in Admin Console); Vitest integration tests use an in-memory `node:sqlite` D1 shim alongside live `http://localhost:5173/` D1 verification; product catalog, delivery areas, and R2 media uploads belong to Phases 04–05.
+- **Blockers & next exact task:**
+  - **Blockers:** None for Phase 03.
+  - **Next exact task:** Review and commit Phase 03 changes when ready, optionally reinstate `sara-bakes` in Admin Console if both demo stores should appear together, then start Phase 04 (`phases/04-catalog.md`).
+- **Student explanation:**
+  - Each bakery row has `owner_id` (unique per user) and `slug` (unique, normalized lowercase max 40 chars, frozen after creation). Public browsing (`/api/stores` and `/api/stores/:slug`) only returns rows where `status = 'approved'` AND `published = 1`, so pending, rejected, unpublished, or suspended stores stay hidden (`404`), while owner reads and updates always filter by `owner_id` from the server session.
 

@@ -88,13 +88,3 @@ const pkrFormatter = new Intl.NumberFormat("en-PK", {
 export function formatPkr(amount: number): string {
   return pkrFormatter.format(Math.trunc(amount));
 }
-
-/** Normalize a bakery name into a lowercase URL-safe slug preview. */
-export function toSlugPreview(input: string): string {
-  return input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
-}

@@ -177,6 +177,64 @@ a {
   margin-bottom: 16px;
 }
 
+.bf-store-hero {
+  background: var(--bf-surface-warm);
+  border: 1px solid var(--bf-border);
+  border-top: 6px solid var(--store-accent, var(--bf-primary));
+  border-radius: var(--bf-radius);
+  padding: 24px;
+  display: grid;
+  gap: 16px;
+}
+
+.bf-store-heading {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.bf-store-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--store-accent, var(--bf-primary));
+  width: fit-content;
+}
+
+.bf-textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.bf-color-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bf-color-picker {
+  width: 52px;
+  height: 44px;
+  padding: 4px;
+  border: 1px solid #9f929b;
+  border-radius: 8px;
+  background: var(--bf-surface);
+  cursor: pointer;
+}
+
+.bf-confirm-box {
+  background: var(--bf-warn-bg);
+  color: var(--bf-warn-ink);
+  border: 1px solid #efd49f;
+  border-radius: 8px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
 .bf-main {
   flex: 1;
   padding: 24px 0 48px;

@@ -1,36 +1,43 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { DEMO_BAKERIES, PLAN_LIST, formatPkr } from "../../shared/plans.ts";
-import { fetchHealth, type HealthData } from "../lib/api.ts";
+import type { PublicBakerySummary } from "../../shared/bakery.ts";
+import { PLAN_LIST, formatPkr } from "../../shared/plans.ts";
+import { fetchHealth, fetchPublicStores, type HealthData } from "../lib/api.ts";
 
 type HealthState =
   | { status: "loading" }
   | { status: "ready"; data: HealthData }
   | { status: "error"; message: string };
 
+type StoresState =
+  | { status: "loading" }
+  | { status: "ready"; stores: PublicBakerySummary[] }
+  | { status: "error"; message: string };
+
 const NAVIGATION_SPACES = [
   {
-    space: "Platform & Identity",
-    phase: "Active in Phase 02",
-    routes: ["/", "/demos", "/login", "/register"],
-    summary: "Landing page, demo showcase, Better Auth owner sign-in, and owner registration.",
+    space: "Platform & Onboarding",
+    phase: "Active in Phase 03",
+    routes: ["/", "/demos", "/login", "/register", "/setup"],
+    summary: "Landing page, live store directory, Better Auth login/signup, and bakery slug setup.",
   },
   {
     space: "Customer Storefront",
-    phase: "Scheduled for Phases 05–08",
+    phase: "Store hero live in Phase 03 (menu & cart in Phases 04–08)",
     routes: ["/store/:slug", "/store/:slug/cart", "/store/:slug/custom", "/track", "/request"],
-    summary: "Branded storefront per slug, variant cart, checkout, custom requests, and private tracking.",
+    summary: "Approved, published storefront per slug with owner branding and upcoming checkout.",
   },
   {
     space: "Owner Dashboard & Admin",
-    phase: "Protected routes active in Phase 02 (data in Phases 03–10)",
-    routes: ["/dashboard", "/admin", "/setup"],
-    summary: "Owner session dashboard, admin aggregate summary, and upcoming store workflows.",
+    phase: "Store approvals & publication active in Phase 03",
+    routes: ["/dashboard", "/setup", "/admin"],
+    summary: "Owner store profile & publication toggle plus admin approve, reject, suspend, and reinstate.",
   },
 ] as const;
 
 export function HomePage() {
   const [health, setHealth] = useState<HealthState>({ status: "loading" });
+  const [storesState, setStoresState] = useState<StoresState>({ status: "loading" });
 
   const refreshHealth = useCallback(async () => {
     setHealth({ status: "loading" });
@@ -57,6 +64,21 @@ export function HomePage() {
         const message =
           error instanceof Error ? error.message : "Could not reach Worker API.";
         setHealth({ status: "error", message });
+      });
+
+    fetchPublicStores(controller.signal)
+      .then((stores) => {
+        if (!controller.signal.aborted) {
+          setStoresState({ status: "ready", stores });
+        }
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setStoresState({
+          status: "error",
+          message:
+            error instanceof Error ? error.message : "Could not load published stores.",
+        });
       });
     return () => controller.abort();
   }, []);
@@ -187,37 +209,67 @@ export function HomePage() {
 
       <section className="bf-section" aria-labelledby="demos-preview-heading">
         <h2 id="demos-preview-heading" className="bf-section-title">
-          Planned demo bakeries
+          Live published bakeries
         </h2>
         <p className="bf-section-sub">
-          Two fictional shops used across our acceptance tests. Live database-backed
-          storefronts open in Phase 05.
+          Stores appear here only after admin approval and owner publication.
         </p>
 
-        <div className="bf-grid bf-grid-2">
-          {DEMO_BAKERIES.map((shop) => (
-            <article key={shop.slug} className="bf-card">
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: "8px",
-                }}
+        {storesState.status === "loading" && (
+          <div className="bf-status" role="status">
+            <span>Loading published bakeries...</span>
+          </div>
+        )}
+
+        {storesState.status === "error" && (
+          <div className="bf-status bf-status-error" role="alert">
+            <span>{storesState.message}</span>
+          </div>
+        )}
+
+        {storesState.status === "ready" && storesState.stores.length === 0 && (
+          <div className="bf-status bf-status-warn">
+            <span>
+              No bakeries published yet. Sign in as an owner to submit a store in{" "}
+              <code className="bf-code">/setup</code>.
+            </span>
+          </div>
+        )}
+
+        {storesState.status === "ready" && storesState.stores.length > 0 && (
+          <div className="bf-grid bf-grid-2">
+            {storesState.stores.map((shop) => (
+              <article
+                key={shop.slug}
+                className="bf-card"
+                style={{ borderTop: `5px solid ${shop.accent}` }}
               >
-                <h3 style={{ margin: 0, fontSize: "1.25rem" }}>{shop.name}</h3>
-                <span className="bf-badge">{shop.plan.toUpperCase()}</span>
-              </div>
-              <p style={{ margin: 0, color: "var(--bf-muted)" }}>
-                {shop.city} &bull; <code className="bf-code">/store/{shop.slug}</code>
-              </p>
-              <p style={{ margin: 0 }}>{shop.specialty}</p>
-              <p className="bf-hint">
-                Sample item: {shop.sampleItem} ({formatPkr(shop.samplePricePkr)})
-              </p>
-            </article>
-          ))}
-        </div>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: "8px",
+                  }}
+                >
+                  <h3 className="bf-store-heading" style={{ margin: 0, fontSize: "1.25rem" }}>
+                    {shop.name}
+                  </h3>
+                  <span className="bf-badge">{shop.plan.toUpperCase()}</span>
+                </div>
+                <p style={{ margin: 0, color: "var(--bf-muted)" }}>
+                  {shop.city} &bull; <code className="bf-code">/store/{shop.slug}</code>
+                </p>
+                <p style={{ margin: 0 }}>{shop.about}</p>
+                <div className="bf-actions">
+                  <Link to={`/store/${shop.slug}`} className="bf-btn bf-btn-secondary">
+                    Open storefront
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       <section className="bf-section" aria-labelledby="nav-map-heading">

@@ -112,10 +112,48 @@ export function DashboardPage() {
 
           <article className="bf-card">
             <h2 style={{ margin: 0, fontSize: "1.25rem" }}>Bakery onboarding status</h2>
-            <p style={{ margin: 0, color: "var(--bf-muted)" }}>
-              No bakery record linked yet. Creating and submitting a bakery slug for
-              admin approval will be enabled in Phase 03.
-            </p>
+            {!state.data.bakery ? (
+              <>
+                <p style={{ margin: 0, color: "var(--bf-muted)" }}>
+                  No bakery registered yet. Choose your unique store slug and submit your
+                  bakery for administrator approval.
+                </p>
+                <div className="bf-actions">
+                  <Link to="/setup" className="bf-btn bf-btn-primary">
+                    Set up your bakery
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <>
+                <span className="bf-badge">
+                  {state.data.bakery.status.toUpperCase()} &bull;{" "}
+                  {state.data.bakery.published ? "PUBLISHED" : "UNPUBLISHED"}
+                </span>
+                <p style={{ margin: 0 }}>
+                  <strong>{state.data.bakery.name}</strong> ({state.data.bakery.city})
+                </p>
+                <p style={{ margin: 0 }}>
+                  <strong>Slug:</strong>{" "}
+                  <code className="bf-code">/store/{state.data.bakery.slug}</code> &bull;{" "}
+                  <strong>Plan:</strong> {state.data.bakery.plan.toUpperCase()}
+                </p>
+                <div className="bf-actions">
+                  <Link to="/setup" className="bf-btn bf-btn-primary">
+                    Manage store &amp; publication
+                  </Link>
+                  {state.data.bakery.status === "approved" &&
+                    state.data.bakery.published && (
+                      <Link
+                        to={`/store/${state.data.bakery.slug}`}
+                        className="bf-btn bf-btn-secondary"
+                      >
+                        View live storefront
+                      </Link>
+                    )}
+                </div>
+              </>
+            )}
           </article>
         </div>
       )}

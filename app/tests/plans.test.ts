@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEMO_BAKERIES, PLAN_LIST, formatPkr, toSlugPreview } from "../shared/plans.ts";
+import { normalizeSlug } from "../shared/bakery.ts";
+import { DEMO_BAKERIES, PLAN_LIST, formatPkr } from "../shared/plans.ts";
 
 describe("BakeFlow shared plans and helpers", () => {
   it("matches the documented 3-tier plan matrix", () => {
@@ -34,8 +35,9 @@ describe("BakeFlow shared plans and helpers", () => {
     expect(formatPkr(1499)).toMatch(/1,499/);
     expect(formatPkr(2800)).toMatch(/2,800/);
 
-    expect(toSlugPreview("  Cocoa House! ")).toBe("cocoa-house");
-    expect(toSlugPreview("Sara's Bakes & Cakes")).toBe("sara-s-bakes-cakes");
+    expect(normalizeSlug("  Cocoa House! ")).toBe("cocoa-house");
+    expect(normalizeSlug("Sara's Bakes & Cakes")).toBe("sara-s-bakes-cakes");
+    expect(normalizeSlug("a".repeat(55))).toHaveLength(40);
   });
 
   it("exposes Sara Bakes and Cocoa House demo previews", () => {
