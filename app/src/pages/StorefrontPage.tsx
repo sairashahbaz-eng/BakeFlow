@@ -1,7 +1,10 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { PublicStorefrontDetail } from "../../shared/catalog.ts";
+import { formatPkr } from "../../shared/plans.ts";
+import { StorefrontLayout } from "../components/StorefrontLayout.tsx";
 import { ApiRequestError, fetchPublicStoreBySlug } from "../lib/api.ts";
+import { buildWhatsAppUrl, readStoreCart, type CartItem } from "../lib/cart.ts";
 
 type StoreLoadState =
   | { status: "loading" }
@@ -12,12 +15,16 @@ type StoreLoadState =
 export function StorefrontPage() {
   const { slug = "" } = useParams();
   const [state, setState] = useState<StoreLoadState>({ status: "loading" });
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [cart, setCart] = useState<CartItem[]>(() => readStoreCart(slug));
 
   useEffect(() => {
     const controller = new AbortController();
     fetchPublicStoreBySlug(slug, controller.signal)
       .then((store) => {
         if (!controller.signal.aborted) {
+          setCart(readStoreCart(slug));
+          setSelectedCategory("all");
           setState({ status: "ready", store });
         }
       })
@@ -82,11 +89,22 @@ export function StorefrontPage() {
   }
 
   const { store } = state;
-  const accentStyle = { "--store-accent": store.accent } as CSSProperties;
+  const visibleProducts =
+    selectedCategory === "all"
+      ? store.products
+      : store.products.filter((p) => p.categoryId === selectedCategory);
+  const whatsappUrl = buildWhatsAppUrl(store.phone, store.name);
 
   return (
-    <div style={accentStyle} className="bf-grid">
+    <StorefrontLayout store={store} cart={cart} onCartChange={setCart}>
       <section className="bf-store-hero" aria-labelledby="storefront-title">
+        {store.bannerUrl && (
+          <img
+            src={store.bannerUrl}
+            alt={`${store.name} banner`}
+            className="bf-media-preview"
+          />
+        )}
         <span className="bf-store-pill">
           {store.city} &bull; {store.plan.toUpperCase()} Plan
         </span>
@@ -104,21 +122,146 @@ export function StorefrontPage() {
           >
             Browse cakes
           </a>
-          <Link to="/demos" className="bf-btn bf-btn-secondary">
-            All published bakeries
-          </Link>
+          {whatsappUrl && (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="bf-btn bf-btn-secondary"
+            >
+              WhatsApp {store.name}
+            </a>
+          )}
         </div>
       </section>
 
-      <section id="store-menu" className="bf-grid bf-grid-2" aria-labelledby="menu-heading">
-        <article className="bf-card">
+      <section id="store-menu" className="bf-section" aria-labelledby="menu-heading">
+        <div className="bf-row-between" style={{ marginBottom: "12px" }}>
           <h2 id="menu-heading" className="bf-store-heading" style={{ margin: 0 }}>
-            Menu &amp; delivery areas
+            Menu
           </h2>
-          <p style={{ margin: 0, color: "var(--bf-muted)" }}>
-            No cakes published yet. Product catalog, weight variants, and delivery area
-            fees open in Phases 04–05.
-          </p>
+          {store.categories.length > 0 && (
+            <div className="bf-filter-row" role="group" aria-label="Filter by category">
+              <button
+                type="button"
+                className={
+                  selectedCategory === "all"
+                    ? "bf-btn bf-btn-primary"
+                    : "bf-btn bf-btn-secondary"
+                }
+                onClick={() => setSelectedCategory("all")}
+              >
+                All ({store.products.length})
+              </button>
+              {store.categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  className={
+                    selectedCategory === cat.id
+                      ? "bf-btn bf-btn-primary"
+                      : "bf-btn bf-btn-secondary"
+                  }
+                  onClick={() => setSelectedCategory(cat.id)}
+                >
+                  {cat.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {visibleProducts.length === 0 ? (
+          <div className="bf-card">
+            <p style={{ margin: 0, color: "var(--bf-muted)" }}>
+              No cakes published yet in this selection.
+            </p>
+          </div>
+        ) : (
+          <div className="bf-product-grid">
+            {visibleProducts.map((product) => {
+              const minPrice = Math.min(...product.variants.map((v) => v.price));
+              return (
+                <article key={product.id} className="bf-card bf-product-card">
+                  {product.imageUrl ? (
+                    <img
+                      src={product.imageUrl}
+                      alt={product.name}
+                      className="bf-product-thumb"
+                    />
+                  ) : (
+                    <div className="bf-product-fallback" aria-hidden="true">
+                      {product.name.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <h3
+                    className="bf-store-heading"
+                    style={{ margin: 0, fontSize: "1.125rem" }}
+                  >
+                    {product.name}
+                  </h3>
+                  <p className="bf-hint" style={{ margin: 0 }}>
+                    From <strong>{formatPkr(minPrice)}</strong> &bull;{" "}
+                    {product.variants.length} weight
+                    {product.variants.length === 1 ? "" : "s"}
+                  </p>
+                  <Link
+                    to={`/store/${store.slug}/products/${product.id}`}
+                    className="bf-btn bf-btn-primary"
+                    style={{
+                      marginTop: "auto",
+                      backgroundColor: "var(--bf-ink)",
+                      borderColor: "var(--bf-ink)",
+                    }}
+                  >
+                    Select weight
+                  </Link>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {store.galleryEnabled && store.gallery.length > 0 && (
+        <section className="bf-section" aria-labelledby="gallery-heading">
+          <h2 id="gallery-heading" className="bf-store-heading">
+            Gallery
+          </h2>
+          <div className="bf-grid bf-grid-3">
+            {store.gallery.map((item) => (
+              <figure key={item.id} className="bf-card" style={{ margin: 0 }}>
+                <img
+                  src={item.url}
+                  alt={item.caption || `${store.name} gallery photo`}
+                  className="bf-product-thumb"
+                />
+                {item.caption && (
+                  <figcaption className="bf-hint">{item.caption}</figcaption>
+                )}
+              </figure>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="bf-section bf-grid bf-grid-2" aria-labelledby="about-heading">
+        <article className="bf-card">
+          <h2 id="about-heading" className="bf-store-heading" style={{ margin: 0 }}>
+            About &amp; delivery areas
+          </h2>
+          <p style={{ margin: 0, color: "var(--bf-muted)" }}>{store.about}</p>
+          {store.areas.length > 0 ? (
+            <ul className="bf-list">
+              {store.areas.map((area) => (
+                <li key={area.id}>
+                  {area.name}: <strong>{formatPkr(area.fee)}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="bf-hint">Pickup only (no delivery areas listed yet).</p>
+          )}
         </article>
 
         <article className="bf-card">
@@ -127,9 +270,6 @@ export function StorefrontPage() {
           </h2>
           <p style={{ margin: 0 }}>
             <strong>Phone / WhatsApp:</strong> {store.phone}
-          </p>
-          <p style={{ margin: 0 }}>
-            <strong>Store link:</strong> <code className="bf-code">/store/{store.slug}</code>
           </p>
           {store.faq ? (
             <p style={{ margin: 0, color: "var(--bf-muted)", whiteSpace: "pre-line" }}>
@@ -140,6 +280,6 @@ export function StorefrontPage() {
           )}
         </article>
       </section>
-    </div>
+    </StorefrontLayout>
   );
 }

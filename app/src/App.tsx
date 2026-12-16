@@ -8,6 +8,7 @@ import { DemosPage } from "./pages/DemosPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
+import { ProductDetailPage } from "./pages/ProductDetailPage.tsx";
 import { RegisterPage } from "./pages/RegisterPage.tsx";
 import { SetupPage } from "./pages/SetupPage.tsx";
 import { StorefrontPage } from "./pages/StorefrontPage.tsx";
@@ -27,6 +28,7 @@ export function App() {
             <Route path="/setup" element={<SetupPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/store/:slug" element={<StorefrontPage />} />
+            <Route path="/store/:slug/products/:id" element={<ProductDetailPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Layout>

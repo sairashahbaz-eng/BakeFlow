@@ -8,7 +8,7 @@ All website work starts pending. Update after observing results.
 | [02 Local D1 and owner authentication](phases/02-identity.md) | 3 | Done | `better-auth@1.7.30` + `kysely-d1@0.4.0` mounted; `0001_auth.sql` & `0002_admins.sql` applied locally; `tsc -b`, `oxlint`, `vite build`, 9/9 Vitest tests, and live `http://localhost:5173/` T02 HTTP checks pass. |
 | [03 Onboarding and approval](phases/03-stores.md) | 4 | Done | `0003_bakeries.sql` applied locally; `tsc -b` (0), `oxlint` (0), `vite build` (0), 12/12 Vitest tests (incl. T03/T04), manual browser verification (`sara-bakes` & `cocoa-house`), and live duplicate-slug `409 DUPLICATE_SLUG` check pass. |
 | [04 Menu, delivery areas and media](phases/04-catalog.md) | 5 | In Progress | `0004_catalog_media.sql` applied locally, `MEDIA` R2 binding & types generated, `tsc -b` (0), `oxlint` (0 warnings/errors), `vite build` (0), and 14/14 Vitest tests pass (including `tests/catalog.test.ts` T05 & T06). Pending: manual browser verification at `http://localhost:5173/`. |
-| [05 Customer storefront and themes](phases/05-storefront.md) | 6 | Pending | — |
+| [05 Customer storefront and themes](phases/05-storefront.md) | 6 | In Progress | `StorefrontLayout`, `StorefrontPage`, `ProductDetailPage`, per-shop `localStorage` cart, and 16/16 Vitest tests pass. Manual verification: T08 Pass (keyboard Tab + 360px/1280px no overflow); T07 partial (per-shop cart & refresh verified; multi-weight price change unverified because tested products had 1 weight option). |
 | [06 Guest cart and checkout](phases/06-checkout.md) | 7 | Pending | — |
 | [07 Owner queue and private tracking](phases/07-tracking.md) | 8 | Pending | — |
 | [08 Custom request and quote conversion](phases/08-quotes.md) | 9 | Pending | — |
@@ -153,4 +153,26 @@ All website work starts pending. Update after observing results.
   - `npm.cmd run build` (`tsc -b && vite build`) → Exit `0`.
 - **Remaining Phase 04 work:**
   - Seed Sara Bakes and Cocoa House catalog/area fixtures (`2 lb Fudge` at PKR 2,800, `Central` delivery at PKR 250) and run manual browser verification at `http://localhost:5173/` (`/dashboard/catalog`, `/store/:slug`).
+
+### Handoff — Phase 05 (In Progress, 2026-12-16)
+
+- **Date, phase, environment:** 2026-12-16, Phase 05 (`phases/05-storefront.md`), uncommitted workspace, Local Windows (`http://localhost:5173/`, no remote resources modified).
+- **Implemented in `app/`:**
+  - `src/lib/cart.ts`: Per-shop `localStorage` cart (`bakeflow.cart.v1:<slug>`) storing only item/variant/quantity (1–10) and no contact or payment data, plus `buildWhatsAppUrl`.
+  - `src/lib/api.ts`: Added `fetchPublicStoreProducts` and `fetchPublicProductById`.
+  - `src/components/StorefrontLayout.tsx`: Reusable themed storefront header with logo/monogram, `--store-accent`, and live per-shop cart drawer.
+  - `src/pages/StorefrontPage.tsx`: Category filter pills, 2-col mobile / 4-col desktop product grid, gallery (when `galleryEnabled`), about, delivery areas, FAQ, WhatsApp link, and loading/empty/404 states.
+  - `src/pages/ProductDetailPage.tsx` & `src/App.tsx`: `/store/:slug/products/:id` with weight/variant radio group updating PKR price live, quantity 1–10, and add-to-cart.
+  - `src/index.css`: Responsive 360px (2-col product grid, 44px touch targets) and 1024px+ (4-col product grid) styles.
+  - `tests/cart.test.ts`: Automated T07 per-shop cart isolation and WhatsApp link tests.
+- **Commands & observed outputs:**
+  - `npm.cmd test` (`vitest run`) → Exit `0` (**6 files, 16/16 tests passed**: `cart.test.ts` 2/2, `plans.test.ts` 3/3, `worker.test.ts` 3/3, `auth.test.ts` 3/3, `catalog.test.ts` 2/2, `stores.test.ts` 3/3).
+  - `npm.cmd run typecheck` (`tsc -b`) → Exit `0`.
+  - `npm.cmd run lint` (`oxlint`) → Exit `0` (0 warnings, 0 errors across 42 files).
+  - `npm.cmd run build` (`tsc -b && vite build`) → Exit `0`.
+- **Manual browser verification (2026-12-16, `http://localhost:5173/`):**
+  - Sara Bakes storefront displayed 5 published cakes; Cocoa House storefront loaded its empty-menu state.
+  - Added 1 Oreo Cake (special) to Sara Bakes cart (1 item, Rs 2,000); persisted after page refresh while Cocoa House cart remained empty (0 items, Rs 0), confirming per-shop cart isolation.
+  - Product detail displayed weight option, price, quantity control, and Add to Cart button; tested products had only one weight option, so switching between different weights and verifying a price change remains unverified.
+  - **T08 (Pass):** Keyboard Tab navigation moved sequentially through controls and links; both storefronts verified at 360px and 1280px with correct layouts and no visible horizontal overflow (no screenshots saved).
 

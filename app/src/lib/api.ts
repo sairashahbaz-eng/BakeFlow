@@ -11,6 +11,7 @@ import type {
   MediaRecord,
   OwnerUploadKind,
   ProductRecord,
+  PublicProductProjection,
   PublicStorefrontDetail,
 } from "../../shared/catalog.ts";
 import type { PlanDefinition } from "../../shared/plans.ts";
@@ -364,4 +365,27 @@ export function fetchPublicStoreBySlug(
   return requestJson<PublicStorefrontDetail>(`/api/stores/${encodeURIComponent(slug)}`, {
     signal,
   });
+}
+
+export function fetchPublicStoreProducts(
+  slug: string,
+  categoryId?: string,
+  signal?: AbortSignal
+): Promise<PublicProductProjection[]> {
+  const suffix = categoryId ? `?categoryId=${encodeURIComponent(categoryId)}` : "";
+  return requestJson<PublicProductProjection[]>(
+    `/api/stores/${encodeURIComponent(slug)}/products${suffix}`,
+    { signal }
+  );
+}
+
+export function fetchPublicProductById(
+  slug: string,
+  productId: string,
+  signal?: AbortSignal
+): Promise<PublicProductProjection> {
+  return requestJson<PublicProductProjection>(
+    `/api/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
+    { signal }
+  );
 }
