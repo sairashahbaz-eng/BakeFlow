@@ -32,10 +32,12 @@ export function createTestD1(): { db: D1Database; sqlite: DatabaseSync } {
   const adminsSql = readFileSync(resolve(migrationsDir, "0002_admins.sql"), "utf8");
   const bakeriesSql = readFileSync(resolve(migrationsDir, "0003_bakeries.sql"), "utf8");
   const catalogSql = readFileSync(resolve(migrationsDir, "0004_catalog_media.sql"), "utf8");
+  const ordersSql = readFileSync(resolve(migrationsDir, "0005_orders.sql"), "utf8");
   sqlite.exec(authSql);
   sqlite.exec(adminsSql);
   sqlite.exec(bakeriesSql);
   sqlite.exec(catalogSql);
+  sqlite.exec(ordersSql);
 
   function createStatement(sqlText: string, boundParams: unknown[] = []): D1PreparedStatement {
     const runAll = () => {

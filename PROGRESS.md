@@ -9,7 +9,7 @@ All website work starts pending. Update after observing results.
 | [03 Onboarding and approval](phases/03-stores.md) | 4 | Done | `0003_bakeries.sql` applied locally; `tsc -b` (0), `oxlint` (0), `vite build` (0), 12/12 Vitest tests (incl. T03/T04), manual browser verification (`sara-bakes` & `cocoa-house`), and live duplicate-slug `409 DUPLICATE_SLUG` check pass. |
 | [04 Menu, delivery areas and media](phases/04-catalog.md) | 5 | In Progress | `0004_catalog_media.sql` applied locally, `MEDIA` R2 binding & types generated, `tsc -b` (0), `oxlint` (0 warnings/errors), `vite build` (0), and 14/14 Vitest tests pass (including `tests/catalog.test.ts` T05 & T06). Pending: manual browser verification at `http://localhost:5173/`. |
 | [05 Customer storefront and themes](phases/05-storefront.md) | 6 | In Progress | `StorefrontLayout`, `StorefrontPage`, `ProductDetailPage`, per-shop `localStorage` cart, and 16/16 Vitest tests pass. Manual verification: T08 Pass (keyboard Tab + 360px/1280px no overflow); T07 partial (per-shop cart & refresh verified; multi-weight price change unverified because tested products had 1 weight option). |
-| [06 Guest cart and checkout](phases/06-checkout.md) | 7 | Pending | — |
+| [06 Guest cart and checkout](phases/06-checkout.md) | 7 | Done | `0005_orders.sql` applied locally; `shared/orders.ts`, `worker/db/orders.ts`, `CartCheckoutPage.tsx`, `tsc -b` (0), `oxlint` (0), `vite build` (0, `SECRETS_IN_DIST=0`), and 20/20 Vitest tests (incl. `tests/orders.test.ts` T09/T10/T11) pass. |
 | [07 Owner queue and private tracking](phases/07-tracking.md) | 8 | Pending | — |
 | [08 Custom request and quote conversion](phases/08-quotes.md) | 9 | Pending | — |
 | [09 Manual receipts and deposits](phases/09-payments.md) | 10 | Pending | — |
@@ -175,4 +175,28 @@ All website work starts pending. Update after observing results.
   - Added 1 Oreo Cake (special) to Sara Bakes cart (1 item, Rs 2,000); persisted after page refresh while Cocoa House cart remained empty (0 items, Rs 0), confirming per-shop cart isolation.
   - Product detail displayed weight option, price, quantity control, and Add to Cart button; tested products had only one weight option, so switching between different weights and verifying a price change remains unverified.
   - **T08 (Pass):** Keyboard Tab navigation moved sequentially through controls and links; both storefronts verified at 360px and 1280px with correct layouts and no visible horizontal overflow (no screenshots saved).
+
+### Handoff — Phase 06 (2026-12-16)
+
+- **Date, phase, environment:** 2026-12-16, Phase 06 (`phases/06-checkout.md`), uncommitted workspace, Local Windows + Local D1 (`bakeflow-demo`, no remote resources modified).
+- **Implemented in `app/`:**
+  - `migrations/0005_orders.sql` applied locally: `orders`, `items`, and `events` tables with composite FKs, indexes, and integrity `CHECK` constraints.
+  - `shared/orders.ts`: Karachi date helpers (`getTomorrowKarachiDateString`, `isValidServiceDate`), Pakistani phone validation, `CheckoutRequestSchema`, and pure `calculateOrderTotals`.
+  - `worker/db/orders.ts` & `worker/index.ts`: `POST /api/stores/:slug/orders` with `Idempotency-Key` retry hashing, HMAC-derived `/track#<secret>` link, server-side variant/area resolution, atomic `db.batch` (`orders` + `items` + `events`), and `409` on conflicting retry payload or stale `expectedTotal`.
+  - `src/pages/CartCheckoutPage.tsx`, `src/components/StorefrontLayout.tsx`, `src/lib/api.ts`, `src/App.tsx`: `/store/:slug/cart` and `/store/:slug/checkout` with delivery/pickup, Karachi date/slot, COD/transfer selection, confirmation with copy-link, and clearing only the checked-out shop's cart.
+  - `tests/orders.test.ts`: Unit & integration tests covering **T09**, **T10**, and **T11**.
+- **Commands & observed outputs:**
+  - `npx.cmd wrangler d1 migrations apply bakeflow-demo --local` → Exit `0` (`0005_orders.sql` applied).
+  - `npm.cmd test` (`vitest run`) → Exit `0` (**7 files, 20/20 tests passed**, including `tests/orders.test.ts` 4/4 for T09/T10/T11).
+  - `npm.cmd run typecheck` (`tsc -b`) → Exit `0`.
+  - `npm.cmd run lint` (`oxlint`) → Exit `0` (0 warnings, 0 errors across 46 files).
+  - `npm.cmd run build` (`tsc -b && vite build`) → Exit `0`; `dist/` check confirmed `SECRETS_IN_DIST=0` (no `.dev.vars*` or `.env*` in `dist/`).
+- **Test IDs & evidence:**
+  - `T09` (**Pass**): 2 lb Fudge (`2800`) + Central (`250`) = `3050`; pickup = `2800`; atomic `orders`/`items`/`events` rows written.
+  - `T10` (**Pass**): Stale `expectedTotal` (`409`), past date (`422`), and unsupported area (`422`) rejected with `0` stored orders.
+  - `T11` (**Pass**): Repeated `Idempotency-Key` returns `200` with identical `reference` & `trackingUrl` and `1` order row; conflicting payload returns `409`.
+  - See `docs/TESTS.md` Results log.
+- **Blockers & next exact task:**
+  - **Blockers:** None.
+  - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `/store/:slug/checkout` in browser, commits Phase 06 when ready, then starts Phase 07 (`phases/07-tracking.md`).
 

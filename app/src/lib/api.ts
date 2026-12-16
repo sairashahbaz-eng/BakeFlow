@@ -14,6 +14,10 @@ import type {
   PublicProductProjection,
   PublicStorefrontDetail,
 } from "../../shared/catalog.ts";
+import type {
+  CheckoutRequestInput,
+  CheckoutResponseData,
+} from "../../shared/orders.ts";
 import type { PlanDefinition } from "../../shared/plans.ts";
 
 export interface HealthData {
@@ -388,4 +392,35 @@ export function fetchPublicProductById(
     `/api/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
     { signal }
   );
+}
+
+export async function submitGuestOrder(
+  slug: string,
+  input: CheckoutRequestInput,
+  idempotencyKey: string
+): Promise<CheckoutResponseData> {
+  const response = await fetch(`/api/stores/${encodeURIComponent(slug)}/orders`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: JSON.stringify(input),
+  });
+
+  const payload = (await response.json()) as {
+    data?: CheckoutResponseData;
+  } & Partial<ApiErrorBody>;
+
+  if (!response.ok || !payload.data) {
+    throw new ApiRequestError(
+      response.status,
+      payload.error?.code ?? "CHECKOUT_FAILED",
+      payload.error?.message ?? `Checkout failed with HTTP ${response.status}`,
+      payload.error?.fields
+    );
+  }
+
+  return payload.data;
 }

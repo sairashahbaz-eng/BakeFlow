@@ -164,9 +164,17 @@ export function StorefrontLayout({
                 </ul>
                 <div className="bf-row-between">
                   <strong>Subtotal: {formatPkr(subtotal)}</strong>
-                  <span className="bf-hint">
-                    Guest checkout opens in Phase 06.
-                  </span>
+                  <Link
+                    to={`/store/${store.slug}/checkout`}
+                    className="bf-btn bf-btn-primary"
+                    style={{
+                      backgroundColor: "var(--bf-ink)",
+                      borderColor: "var(--bf-ink)",
+                    }}
+                    onClick={() => setCartOpen(false)}
+                  >
+                    Proceed to checkout
+                  </Link>
                 </div>
               </>
             )}

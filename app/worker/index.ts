@@ -6,6 +6,7 @@ import {
   UpdateOwnerStoreSchema,
   type OwnerBakeryRecord,
 } from "../shared/bakery.ts";
+import { CheckoutRequestSchema } from "../shared/orders.ts";
 import {
   CreateAreaSchema,
   CreateCategorySchema,
@@ -49,6 +50,7 @@ import {
   updateProductForBakery,
 } from "./db/catalog.ts";
 import { findMediaByIdForBakery, listMediaForBakery } from "./db/media.ts";
+import { CheckoutNotFoundError, createGuestOrder } from "./db/orders.ts";
 import {
   MediaNotFoundOrForeignError,
   MediaValidationError,
@@ -509,6 +511,25 @@ export function createApp() {
     return streamAuthorizedMedia(c.env, media, "public, max-age=300");
   });
 
+  app.post("/api/stores/:slug/orders", async (c) => {
+    const idempotencyKey = c.req.header("Idempotency-Key")?.trim() ?? "";
+    if (idempotencyKey.length < 16) {
+      throw new ValidationFailureError("Idempotency-Key header is required.", {
+        idempotencyKey: "Provide a random Idempotency-Key header (at least 16 characters).",
+      });
+    }
+
+    const input = await parseBody(c, CheckoutRequestSchema);
+    const { result, replayed } = await createGuestOrder(
+      c.env,
+      c.req.param("slug"),
+      idempotencyKey,
+      input
+    );
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: result }, replayed ? 200 : 201);
+  });
+
   app.all("/api/*", (c) => {
     return c.json(
       {
@@ -559,7 +580,11 @@ export function createApp() {
       );
     }
 
-    if (err instanceof MediaNotFoundOrForeignError || err instanceof CatalogNotFoundError) {
+    if (
+      err instanceof MediaNotFoundOrForeignError ||
+      err instanceof CatalogNotFoundError ||
+      err instanceof CheckoutNotFoundError
+    ) {
       return c.json(
         {
           error: {
