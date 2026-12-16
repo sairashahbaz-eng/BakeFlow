@@ -4,14 +4,17 @@ import { AuthProvider } from "./lib/auth-context.tsx";
 import { AdminPage } from "./pages/AdminPage.tsx";
 import { CartCheckoutPage } from "./pages/CartCheckoutPage.tsx";
 import { CatalogPage } from "./pages/CatalogPage.tsx";
+import { CustomRequestPage } from "./pages/CustomRequestPage.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { DemosPage } from "./pages/DemosPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { OwnerOrdersPage } from "./pages/OwnerOrdersPage.tsx";
+import { OwnerRequestsPage } from "./pages/OwnerRequestsPage.tsx";
 import { ProductDetailPage } from "./pages/ProductDetailPage.tsx";
 import { RegisterPage } from "./pages/RegisterPage.tsx";
+import { RequestTrackPage } from "./pages/RequestTrackPage.tsx";
 import { SetupPage } from "./pages/SetupPage.tsx";
 import { StorefrontPage } from "./pages/StorefrontPage.tsx";
 import { TrackOrderPage } from "./pages/TrackOrderPage.tsx";
@@ -29,12 +32,15 @@ export function App() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/dashboard/catalog" element={<CatalogPage />} />
             <Route path="/dashboard/orders" element={<OwnerOrdersPage />} />
+            <Route path="/dashboard/requests" element={<OwnerRequestsPage />} />
             <Route path="/setup" element={<SetupPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/store/:slug" element={<StorefrontPage />} />
             <Route path="/store/:slug/products/:id" element={<ProductDetailPage />} />
             <Route path="/store/:slug/cart" element={<CartCheckoutPage />} />
             <Route path="/store/:slug/checkout" element={<CartCheckoutPage />} />
+            <Route path="/store/:slug/custom" element={<CustomRequestPage />} />
+            <Route path="/request" element={<RequestTrackPage />} />
             <Route path="/track" element={<TrackOrderPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

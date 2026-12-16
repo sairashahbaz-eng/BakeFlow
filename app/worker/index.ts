@@ -11,6 +11,11 @@ import {
   UpdateOrderStatusSchema,
 } from "../shared/orders.ts";
 import {
+  CreateCustomRequestSchema,
+  CreateQuoteSchema,
+  RequestDecisionSchema,
+} from "../shared/quotes.ts";
+import {
   CreateAreaSchema,
   CreateCategorySchema,
   CreateProductSchema,
@@ -61,6 +66,14 @@ import {
   listOwnerOrders,
   transitionOwnerOrderStatus,
 } from "./db/orders.ts";
+import {
+  createCustomRequest,
+  decidePrivateRequest,
+  getPrivateRequestDetail,
+  listOwnerRequests,
+  quoteOwnerRequest,
+  rejectOwnerRequest,
+} from "./db/quotes.ts";
 import {
   MediaNotFoundOrForeignError,
   MediaValidationError,
@@ -451,6 +464,132 @@ export function createApp() {
     }
 
     return c.json({ data: tracking }, 200);
+  });
+
+  // Owner custom requests & quotes
+  app.get("/api/owner/requests", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const requests = await listOwnerRequests(c.env.DB, bakery.id);
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: requests }, 200);
+  });
+
+  app.post("/api/owner/requests/:id/quote", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, CreateQuoteSchema);
+    const updated = await quoteOwnerRequest(c.env.DB, bakery, c.req.param("id"), input);
+    c.header("Cache-Control", "no-store");
+    if (!updated) {
+      throw new CatalogNotFoundError("Custom request not found.");
+    }
+    return c.json({ data: updated }, 201);
+  });
+
+  app.patch("/api/owner/requests/:id", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const updated = await rejectOwnerRequest(c.env.DB, bakery, c.req.param("id"));
+    c.header("Cache-Control", "no-store");
+    if (!updated) {
+      throw new CatalogNotFoundError("Custom request not found.");
+    }
+    return c.json({ data: updated }, 200);
+  });
+
+  // Guest custom request submission (multipart brief + optional private photo)
+  app.post("/api/stores/:slug/requests", async (c) => {
+    let formData: FormData;
+    try {
+      formData = await c.req.formData();
+    } catch {
+      throw new ValidationFailureError("Multipart form data is required.", {
+        _form: "Submit a valid multipart custom request form.",
+      });
+    }
+
+    const rawPayload = {
+      guestName: String(formData.get("guestName") ?? ""),
+      phone: String(formData.get("phone") ?? ""),
+      occasion: String(formData.get("occasion") ?? ""),
+      weight: String(formData.get("weight") ?? ""),
+      flavor: String(formData.get("flavor") ?? ""),
+      shape: String(formData.get("shape") ?? ""),
+      frosting: String(formData.get("frosting") ?? ""),
+      message: String(formData.get("message") ?? ""),
+      budget: Number(formData.get("budget") ?? 0),
+      notes: String(formData.get("notes") ?? ""),
+      serviceDate: String(formData.get("serviceDate") ?? ""),
+      slot: String(formData.get("slot") ?? ""),
+      mode: String(formData.get("mode") ?? ""),
+      areaId: formData.get("areaId") ? String(formData.get("areaId")) : undefined,
+      address: formData.get("address") ? String(formData.get("address")) : undefined,
+    };
+
+    const parsed = CreateCustomRequestSchema.safeParse(rawPayload);
+    if (!parsed.success) {
+      const fields: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path.length > 0 ? issue.path.join(".") : "_form";
+        if (!fields[key]) fields[key] = issue.message;
+      }
+      throw new ValidationFailureError("Please fix the highlighted fields.", fields);
+    }
+
+    const photoEntry = formData.get("photo");
+    const photoFile = photoEntry instanceof File ? photoEntry : null;
+    const result = await createCustomRequest(
+      c.env,
+      c.req.param("slug"),
+      parsed.data,
+      photoFile
+    );
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: result }, 201);
+  });
+
+  // Private guest request & quote review / decision
+  app.get("/api/request", async (c) => {
+    const authHeader = c.req.header("Authorization") ?? "";
+    const token = authHeader.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
+    c.header("Cache-Control", "private, no-store");
+    if (!token) {
+      return c.json(
+        { error: { code: "UNAUTHORIZED", message: "Request credential required." } },
+        401
+      );
+    }
+
+    const detail = await getPrivateRequestDetail(c.env, token);
+    if (!detail) {
+      return c.json(
+        { error: { code: "NOT_FOUND", message: "Invalid or unknown request link." } },
+        404
+      );
+    }
+
+    return c.json({ data: detail }, 200);
+  });
+
+  app.post("/api/request/decision", async (c) => {
+    const authHeader = c.req.header("Authorization") ?? "";
+    const token = authHeader.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
+    c.header("Cache-Control", "private, no-store");
+    if (!token) {
+      return c.json(
+        { error: { code: "UNAUTHORIZED", message: "Request credential required." } },
+        401
+      );
+    }
+
+    const input = await parseBody(c, RequestDecisionSchema);
+    const result = await decidePrivateRequest(c.env, token, input);
+    if (!result) {
+      return c.json(
+        { error: { code: "NOT_FOUND", message: "Invalid or unknown request link." } },
+        404
+      );
+    }
+
+    return c.json({ data: result }, 200);
   });
 
   // Admin routes

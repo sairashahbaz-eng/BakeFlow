@@ -20,8 +20,14 @@ import type {
   OrderStatus,
   OwnerOrderDetail,
   OwnerOrderSummary,
+  PaymentMethod,
   PrivateOrderTrackingData,
 } from "../../shared/orders.ts";
+import type {
+  OwnerCustomRequestRecord,
+  PrivateRequestDetail,
+  RequestDecisionResult,
+} from "../../shared/quotes.ts";
 import type { PlanDefinition } from "../../shared/plans.ts";
 
 export interface HealthData {
@@ -492,5 +498,106 @@ export async function fetchPrivateOrderTracking(
     );
   }
 
+  return payload.data;
+}
+
+export async function submitCustomRequest(
+  slug: string,
+  formData: FormData
+): Promise<{ requestUrl: string; occasion: string }> {
+  const response = await fetch(`/api/stores/${encodeURIComponent(slug)}/requests`, {
+    method: "POST",
+    body: formData,
+  });
+  const payload = (await response.json()) as {
+    data?: { requestUrl: string; occasion: string };
+  } & Partial<ApiErrorBody>;
+
+  if (!response.ok || !payload.data) {
+    throw new ApiRequestError(
+      response.status,
+      payload.error?.code ?? "REQUEST_FAILED",
+      payload.error?.message ?? `Request failed with HTTP ${response.status}`,
+      payload.error?.fields
+    );
+  }
+  return payload.data;
+}
+
+export function fetchOwnerRequests(
+  signal?: AbortSignal
+): Promise<OwnerCustomRequestRecord[]> {
+  return requestJson<OwnerCustomRequestRecord[]>("/api/owner/requests", { signal });
+}
+
+export function issueOwnerQuote(
+  requestId: string,
+  input: { total: number; advance: number; expiresAt: string }
+): Promise<OwnerCustomRequestRecord> {
+  return requestJson<OwnerCustomRequestRecord>(
+    `/api/owner/requests/${encodeURIComponent(requestId)}/quote`,
+    { method: "POST", body: input }
+  );
+}
+
+export function rejectOwnerRequestApi(
+  requestId: string
+): Promise<OwnerCustomRequestRecord> {
+  return requestJson<OwnerCustomRequestRecord>(
+    `/api/owner/requests/${encodeURIComponent(requestId)}`,
+    { method: "PATCH" }
+  );
+}
+
+export async function fetchPrivateRequest(
+  token: string,
+  signal?: AbortSignal
+): Promise<PrivateRequestDetail> {
+  const response = await fetch("/api/request", {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    signal,
+  });
+  const payload = (await response.json()) as {
+    data?: PrivateRequestDetail;
+  } & Partial<ApiErrorBody>;
+
+  if (!response.ok || !payload.data) {
+    throw new ApiRequestError(
+      response.status,
+      payload.error?.code ?? "REQUEST_FAILED",
+      payload.error?.message ?? `Request failed with HTTP ${response.status}`
+    );
+  }
+  return payload.data;
+}
+
+export async function submitRequestDecision(
+  token: string,
+  input: { decision: "accept" | "decline"; method?: PaymentMethod }
+): Promise<RequestDecisionResult> {
+  const response = await fetch("/api/request/decision", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(input),
+  });
+  const payload = (await response.json()) as {
+    data?: RequestDecisionResult;
+  } & Partial<ApiErrorBody>;
+
+  if (!response.ok || !payload.data) {
+    throw new ApiRequestError(
+      response.status,
+      payload.error?.code ?? "DECISION_FAILED",
+      payload.error?.message ?? `Decision failed with HTTP ${response.status}`
+    );
+  }
   return payload.data;
 }

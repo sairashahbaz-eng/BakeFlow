@@ -63,6 +63,9 @@ export function Layout({ children }: LayoutProps) {
                 <NavLink to="/dashboard/orders" className="bf-nav-link">
                   Orders
                 </NavLink>
+                <NavLink to="/dashboard/requests" className="bf-nav-link">
+                  Requests
+                </NavLink>
                 {me.role === "admin" && (
                   <NavLink to="/admin" className="bf-nav-link bf-nav-admin">
                     Admin

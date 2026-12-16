@@ -11,7 +11,7 @@ All website work starts pending. Update after observing results.
 | [05 Customer storefront and themes](phases/05-storefront.md) | 6 | In Progress | `StorefrontLayout`, `StorefrontPage`, `ProductDetailPage`, per-shop `localStorage` cart, and 16/16 Vitest tests pass. Manual verification: T08 Pass (keyboard Tab + 360px/1280px no overflow); T07 partial (per-shop cart & refresh verified; multi-weight price change unverified because tested products had 1 weight option). |
 | [06 Guest cart and checkout](phases/06-checkout.md) | 7 | Done | `0005_orders.sql` applied locally; `shared/orders.ts`, `worker/db/orders.ts`, `CartCheckoutPage.tsx`, `tsc -b` (0), `oxlint` (0), `vite build` (0, `SECRETS_IN_DIST=0`), and 20/20 Vitest tests (incl. `tests/orders.test.ts` T09/T10/T11) pass. |
 | [07 Owner queue and private tracking](phases/07-tracking.md) | 8 | Done | `/api/owner/orders`, `/api/owner/orders/:id/status`, `/api/track` (bearer + `private, no-store`), `OwnerOrdersPage`, `TrackOrderPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 22/22 Vitest tests (incl. `tests/tracking.test.ts` T12 & T13) pass. |
-| [08 Custom request and quote conversion](phases/08-quotes.md) | 9 | Pending | — |
+| [08 Custom request and quote conversion](phases/08-quotes.md) | 9 | Done | `0006_quotes.sql` applied locally; `/api/stores/:slug/requests`, `/api/request`, `/api/request/decision`, `/api/owner/requests`, `CustomRequestPage`, `RequestTrackPage`, `OwnerRequestsPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 24/24 Vitest tests (incl. `tests/quotes.test.ts` T14 & T15) pass. |
 | [09 Manual receipts and deposits](phases/09-payments.md) | 10 | Pending | — |
 | [10 Reports and simulated subscriptions](phases/10-reports.md) | 11 | Pending | — |
 | [11 Integration tests and accessibility](phases/11-quality.md) | 12 | Pending | — |
@@ -222,4 +222,30 @@ All website work starts pending. Update after observing results.
 - **Blockers & next exact task:**
   - **Blockers:** None.
   - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `/dashboard/orders` and `/track#<token>` in browser, commits Phase 07 when ready, then starts Phase 08 (`phases/08-quotes.md`).
+
+### Handoff — Phase 08 (2026-12-16)
+
+- **Date, phase, environment:** 2026-12-16, Phase 08 (`phases/08-quotes.md`), uncommitted workspace, Local Windows + Local D1 (`bakeflow-demo`, no remote resources modified).
+- **Implemented in `app/`:**
+  - `migrations/0006_quotes.sql` applied locally: `requests`, `quotes`, and `order_quotes` (unique `quote_id` & `order_id` for single-conversion guarantee).
+  - `shared/quotes.ts`, `worker/db/quotes.ts`, `worker/index.ts`:
+    - `POST /api/stores/:slug/requests` (Pro/Premium only, `403` on Free, multipart brief + optional R2 `custom_request` photo, returns `/request#<token>`).
+    - `GET /api/owner/requests`, `POST /api/owner/requests/:id/quote`, `PATCH /api/owner/requests/:id` (reject).
+    - `GET /api/request` & `POST /api/request/decision` (bearer token from `#fragment`; atomic single conversion of quote into `orders` + `items` + `events` + `order_quotes` with `delivery_fee = 0` and inclusive total).
+  - `src/pages/CustomRequestPage.tsx`, `src/pages/RequestTrackPage.tsx`, `src/pages/OwnerRequestsPage.tsx`, `src/components/StorefrontLayout.tsx`, `src/components/Layout.tsx`, `src/lib/api.ts`, `src/App.tsx`.
+  - `tests/quotes.test.ts`: Automated **T14** and **T15** tests.
+- **Commands & observed outputs:**
+  - `npx.cmd wrangler d1 migrations apply bakeflow-demo --local` → Exit `0` (`0006_quotes.sql` applied).
+  - `npm.cmd test` (`vitest run`) → Exit `0` (**9 files, 24/24 tests passed**, including `tests/quotes.test.ts` 2/2 for T14 & T15).
+  - `npm.cmd run typecheck` (`tsc -b`) → Exit `0`.
+  - `npm.cmd run lint` (`oxlint`) → Exit `0` (0 warnings, 0 errors across 55 files).
+  - `npm.cmd run build` (`tsc -b && vite build`) → Exit `0`.
+- **Test IDs & evidence:**
+  - `T14` (**Pass**): Free store (`sara-bakes`) rejects custom brief (`403` + UI disabled); Pro store (`cocoa-house`) accepts brief and owner quotes `5100` inclusive with `2550` advance.
+  - `T15` (**Pass**): Parallel double-accept creates `1` order (`total: 5100, delivery_fee: 0, advance: 2550`) with identical `orderReference`; declined and expired quotes cannot convert (`409`).
+  - **Manual browser verification (2026-12-16, `http://localhost:5173/`):** Pro custom request, Free plan restriction, quote creation/acceptance, repeated acceptance (no duplicate order), declined quote rejection, and expired quote rejection all verified; `Rs 5,100` amount due confirmed as expected until `Rs 2,550` advance is verified in Phase 09.
+  - See `docs/TESTS.md` Results log.
+- **Blockers & next exact task:**
+  - **Blockers:** None.
+  - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `/store/cocoa-house/custom`, `/dashboard/requests`, and `/request#<token>`, commits Phase 08 when ready, then starts Phase 09 (`phases/09-payments.md`).
 

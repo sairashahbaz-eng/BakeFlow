@@ -58,6 +58,11 @@ export function StorefrontLayout({
             <Link to={`/store/${store.slug}`} className="bf-nav-link">
               Menu
             </Link>
+            {(store.plan === "pro" || store.plan === "premium") && (
+              <Link to={`/store/${store.slug}/custom`} className="bf-nav-link">
+                Custom cake
+              </Link>
+            )}
             <Link to="/demos" className="bf-nav-link">
               All bakeries
             </Link>
