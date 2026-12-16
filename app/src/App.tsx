@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout.tsx";
 import { AuthProvider } from "./lib/auth-context.tsx";
 import { AdminPage } from "./pages/AdminPage.tsx";
+import { CatalogPage } from "./pages/CatalogPage.tsx";
 import { DashboardPage } from "./pages/DashboardPage.tsx";
 import { DemosPage } from "./pages/DemosPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
@@ -22,6 +23,7 @@ export function App() {
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/demos" element={<DemosPage />} />
             <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/dashboard/catalog" element={<CatalogPage />} />
             <Route path="/setup" element={<SetupPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/store/:slug" element={<StorefrontPage />} />

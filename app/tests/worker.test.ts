@@ -18,7 +18,7 @@ describe("Worker API routes (Phase 01)", () => {
       data: {
         ok: true,
         service: "bakeflow",
-        phase: "03-stores",
+        phase: "04-catalog",
         environment: "local",
       },
     });

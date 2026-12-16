@@ -34,6 +34,7 @@ describe("Phase 03 Bakery onboarding, approval, publication, and isolation (T03,
     closeDb = () => sqlite.close();
     const env: WorkerBindings = {
       DB: db,
+      MEDIA: {} as R2Bucket,
       BETTER_AUTH_URL: TEST_ORIGIN,
       BETTER_AUTH_SECRET: TEST_SECRET,
       ENVIRONMENT: "local",

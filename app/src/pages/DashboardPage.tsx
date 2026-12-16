@@ -138,9 +138,18 @@ export function DashboardPage() {
                   <code className="bf-code">/store/{state.data.bakery.slug}</code> &bull;{" "}
                   <strong>Plan:</strong> {state.data.bakery.plan.toUpperCase()}
                 </p>
+                <p style={{ margin: 0 }}>
+                  <strong>Active products:</strong> {state.data.activeProductCount} /{" "}
+                  {state.data.planLimits?.activeProductLimit === null
+                    ? "Unlimited"
+                    : state.data.planLimits?.activeProductLimit ?? 5}
+                </p>
                 <div className="bf-actions">
                   <Link to="/setup" className="bf-btn bf-btn-primary">
-                    Manage store &amp; publication
+                    Store setup &amp; logo
+                  </Link>
+                  <Link to="/dashboard/catalog" className="bf-btn bf-btn-secondary">
+                    Menu &amp; delivery areas
                   </Link>
                   {state.data.bakery.status === "approved" &&
                     state.data.bakery.published && (

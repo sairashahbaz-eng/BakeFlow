@@ -1,13 +1,13 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useParams } from "react-router-dom";
-import type { PublicBakeryDetail } from "../../shared/bakery.ts";
+import type { PublicStorefrontDetail } from "../../shared/catalog.ts";
 import { ApiRequestError, fetchPublicStoreBySlug } from "../lib/api.ts";
 
 type StoreLoadState =
   | { status: "loading" }
   | { status: "not_found" }
   | { status: "error"; message: string }
-  | { status: "ready"; store: PublicBakeryDetail };
+  | { status: "ready"; store: PublicStorefrontDetail };
 
 export function StorefrontPage() {
   const { slug = "" } = useParams();

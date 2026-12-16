@@ -4,7 +4,18 @@ import {
   AdminUpdateBakerySchema,
   CreateBakerySchema,
   UpdateOwnerStoreSchema,
+  type OwnerBakeryRecord,
 } from "../shared/bakery.ts";
+import {
+  CreateAreaSchema,
+  CreateCategorySchema,
+  CreateProductSchema,
+  OwnerMediaUploadKindSchema,
+  UpdateAreaSchema,
+  UpdateCategorySchema,
+  UpdateProductSchema,
+} from "../shared/catalog.ts";
+import { getPlanLimits } from "../shared/plans.ts";
 import { requireAdmin, requireAuth, type AppEnv } from "./auth/guards.ts";
 import { AuthConfigError, createAuth, type WorkerBindings } from "./auth/index.ts";
 import { getAdminUserCounts } from "./db/admins.ts";
@@ -14,17 +25,42 @@ import {
   createPendingBakery,
   findBakeryByOwnerId,
   findPublicBakeryBySlug,
+  findPublicMediaForSlug,
+  findPublicProductBySlugAndId,
   getAdminBakeryCounts,
   listBakeriesForAdmin,
   listPublicBakeries,
+  listPublicProductsBySlug,
   updateBakeryByAdmin,
   updateOwnerStore,
 } from "./db/bakeries.ts";
+import {
+  CatalogNotFoundError,
+  CatalogValidationError,
+  countActiveProducts,
+  createAreaForBakery,
+  createCategoryForBakery,
+  createProductForBakery,
+  listAreasForBakery,
+  listCategoriesForBakery,
+  listProductsForBakery,
+  updateAreaForBakery,
+  updateCategoryForBakery,
+  updateProductForBakery,
+} from "./db/catalog.ts";
+import { findMediaByIdForBakery, listMediaForBakery } from "./db/media.ts";
+import {
+  MediaNotFoundOrForeignError,
+  MediaValidationError,
+  removeOwnerMedia,
+  streamAuthorizedMedia,
+  uploadOwnerMedia,
+} from "./services/media.ts";
 
 const HealthResponseSchema = z.object({
   ok: z.literal(true),
   service: z.literal("bakeflow"),
-  phase: z.literal("03-stores"),
+  phase: z.literal("04-catalog"),
   environment: z.string().min(1),
 });
 
@@ -70,6 +106,15 @@ async function parseBody<T>(c: Context<AppEnv>, schema: ZodSchema<T>): Promise<T
   return parsed.data;
 }
 
+async function requireOwnerBakery(c: Context<AppEnv>): Promise<OwnerBakeryRecord> {
+  const actor = c.get("actor")!;
+  const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+  if (!bakery) {
+    throw new CatalogNotFoundError("No bakery found for this account.");
+  }
+  return bakery;
+}
+
 export function createApp() {
   const app = new Hono<AppEnv>();
 
@@ -78,7 +123,7 @@ export function createApp() {
     const data = HealthResponseSchema.parse({
       ok: true,
       service: "bakeflow",
-      phase: "03-stores",
+      phase: "04-catalog",
       environment,
     });
 
@@ -117,6 +162,9 @@ export function createApp() {
   app.get("/api/owner/dashboard", requireAuth, async (c) => {
     const actor = c.get("actor")!;
     const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    const activeProductCount = bakery
+      ? await countActiveProducts(c.env.DB, bakery.id)
+      : 0;
     c.header("Cache-Control", "no-store");
     return c.json(
       {
@@ -124,8 +172,10 @@ export function createApp() {
           owner: actor.user,
           role: actor.role,
           bakery,
+          activeProductCount,
+          planLimits: bakery ? getPlanLimits(bakery.plan) : null,
           phaseNote: bakery
-            ? "Manage store profile, approval status, and publication from Store Setup."
+            ? "Manage store profile, menu catalog, delivery areas, and media uploads."
             : "Complete bakery setup to submit your shop slug for admin approval.",
         },
       },
@@ -134,21 +184,8 @@ export function createApp() {
   });
 
   app.get("/api/owner/store", requireAuth, async (c) => {
-    const actor = c.get("actor")!;
-    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    const bakery = await requireOwnerBakery(c);
     c.header("Cache-Control", "no-store");
-    if (!bakery) {
-      return c.json(
-        {
-          error: {
-            code: "NOT_FOUND",
-            message: "No bakery found for this account.",
-          },
-        },
-        404
-      );
-    }
-
     return c.json({ data: bakery }, 200);
   });
 
@@ -158,20 +195,182 @@ export function createApp() {
     const updated = await updateOwnerStore(c.env.DB, actor.user.id, input);
     c.header("Cache-Control", "no-store");
     if (!updated) {
+      throw new CatalogNotFoundError("No bakery found for this account.");
+    }
+
+    return c.json({ data: updated }, 200);
+  });
+
+  // Owner categories
+  app.get("/api/owner/categories", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const categories = await listCategoriesForBakery(c.env.DB, bakery.id);
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: categories }, 200);
+  });
+
+  app.post("/api/owner/categories", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, CreateCategorySchema);
+    const category = await createCategoryForBakery(c.env.DB, bakery, input);
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: category }, 201);
+  });
+
+  app.patch("/api/owner/categories/:id", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, UpdateCategorySchema);
+    const updated = await updateCategoryForBakery(
+      c.env.DB,
+      bakery,
+      c.req.param("id"),
+      input
+    );
+    c.header("Cache-Control", "no-store");
+    if (!updated) {
+      throw new CatalogNotFoundError("Category not found.");
+    }
+    return c.json({ data: updated }, 200);
+  });
+
+  // Owner delivery areas
+  app.get("/api/owner/areas", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const areas = await listAreasForBakery(c.env.DB, bakery.id);
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: areas }, 200);
+  });
+
+  app.post("/api/owner/areas", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, CreateAreaSchema);
+    const area = await createAreaForBakery(c.env.DB, bakery, input);
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: area }, 201);
+  });
+
+  app.patch("/api/owner/areas/:id", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, UpdateAreaSchema);
+    const updated = await updateAreaForBakery(c.env.DB, bakery, c.req.param("id"), input);
+    c.header("Cache-Control", "no-store");
+    if (!updated) {
+      throw new CatalogNotFoundError("Delivery area not found.");
+    }
+    return c.json({ data: updated }, 200);
+  });
+
+  // Owner products & variants
+  app.get("/api/owner/products", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const products = await listProductsForBakery(c.env.DB, bakery.id);
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: products }, 200);
+  });
+
+  app.post("/api/owner/products", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, CreateProductSchema);
+    const product = await createProductForBakery(c.env.DB, bakery, input);
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: product }, 201);
+  });
+
+  app.patch("/api/owner/products/:id", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, UpdateProductSchema);
+    const updated = await updateProductForBakery(
+      c.env.DB,
+      bakery,
+      c.req.param("id"),
+      input
+    );
+    c.header("Cache-Control", "no-store");
+    if (!updated) {
+      throw new CatalogNotFoundError("Product not found.");
+    }
+    return c.json({ data: updated }, 200);
+  });
+
+  // Owner R2 media uploads & authorized streaming
+  app.get("/api/owner/media", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const rawKind = c.req.query("kind");
+    let kindFilter: z.infer<typeof OwnerMediaUploadKindSchema> | undefined;
+    if (rawKind) {
+      const parsed = OwnerMediaUploadKindSchema.safeParse(rawKind);
+      if (!parsed.success) {
+        throw new ValidationFailureError("Invalid media kind filter.", {
+          kind: "Kind must be logo, banner, product, or gallery.",
+        });
+      }
+      kindFilter = parsed.data;
+    }
+
+    const items = await listMediaForBakery(c.env.DB, bakery.id, kindFilter);
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: items }, 200);
+  });
+
+  app.post("/api/owner/media", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    let formData: FormData;
+    try {
+      formData = await c.req.formData();
+    } catch {
+      throw new ValidationFailureError("Multipart form data is required.", {
+        file: "Upload a valid multipart image form.",
+      });
+    }
+
+    const fileEntry = formData.get("file");
+    if (!(fileEntry instanceof File)) {
+      throw new ValidationFailureError("Please attach an image file.", {
+        file: "Image file is required.",
+      });
+    }
+
+    const rawKind = String(formData.get("kind") ?? "").trim();
+    const caption = String(formData.get("caption") ?? "");
+    const record = await uploadOwnerMedia(c.env, bakery, {
+      file: fileEntry,
+      rawKind,
+      caption,
+    });
+
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: record }, 201);
+  });
+
+  app.get("/api/owner/media/:id", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const media = await findMediaByIdForBakery(c.env.DB, bakery.id, c.req.param("id"));
+    if (!media) {
       return c.json(
         {
           error: {
             code: "NOT_FOUND",
-            message: "No bakery found for this account.",
+            message: "Media file not found for this bakery.",
           },
         },
         404
       );
     }
 
-    return c.json({ data: updated }, 200);
+    return streamAuthorizedMedia(c.env, media, "private, no-store");
   });
 
+  app.delete("/api/owner/media/:id", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const removed = await removeOwnerMedia(c.env, bakery, c.req.param("id"));
+    c.header("Cache-Control", "no-store");
+    if (!removed) {
+      throw new CatalogNotFoundError("Media file not found.");
+    }
+    return c.json({ data: { deleted: true } }, 200);
+  });
+
+  // Admin routes
   app.get("/api/admin/summary", requireAdmin, async (c) => {
     const [userCounts, bakeryCounts] = await Promise.all([
       getAdminUserCounts(c.env.DB),
@@ -188,7 +387,7 @@ export function createApp() {
           approvedCount: bakeryCounts.approvedCount,
           rejectedCount: bakeryCounts.rejectedCount,
           suspendedCount: bakeryCounts.suspendedCount,
-          phase: "03-stores",
+          phase: "04-catalog",
         },
       },
       200
@@ -223,6 +422,7 @@ export function createApp() {
     return c.json({ data: updated }, 200);
   });
 
+  // Public storefront endpoints
   app.get("/api/stores", async (c) => {
     const stores = await listPublicBakeries(c.env.DB);
     return c.json({ data: stores }, 200);
@@ -243,6 +443,70 @@ export function createApp() {
     }
 
     return c.json({ data: store }, 200);
+  });
+
+  app.get("/api/stores/:slug/products", async (c) => {
+    const categoryId = c.req.query("categoryId") || undefined;
+    const products = await listPublicProductsBySlug(
+      c.env.DB,
+      c.req.param("slug"),
+      categoryId
+    );
+    if (!products) {
+      return c.json(
+        {
+          error: {
+            code: "NOT_FOUND",
+            message: "Store not found or not currently published.",
+          },
+        },
+        404
+      );
+    }
+
+    return c.json({ data: products }, 200);
+  });
+
+  app.get("/api/stores/:slug/products/:id", async (c) => {
+    const product = await findPublicProductBySlugAndId(
+      c.env.DB,
+      c.req.param("slug"),
+      c.req.param("id")
+    );
+    if (!product) {
+      return c.json(
+        {
+          error: {
+            code: "NOT_FOUND",
+            message: "Product not found.",
+          },
+        },
+        404
+      );
+    }
+
+    return c.json({ data: product }, 200);
+  });
+
+  app.get("/api/stores/:slug/images/:id", async (c) => {
+    const media = await findPublicMediaForSlug(
+      c.env.DB,
+      c.req.param("slug"),
+      c.req.param("id")
+    );
+    if (!media) {
+      return c.json(
+        {
+          error: {
+            code: "NOT_FOUND",
+            message: "Image not found.",
+          },
+        },
+        404
+      );
+    }
+
+    return streamAuthorizedMedia(c.env, media, "public, max-age=300");
   });
 
   app.all("/api/*", (c) => {
@@ -270,16 +534,40 @@ export function createApp() {
       );
     }
 
-    if (err instanceof ValidationFailureError) {
+    if (err instanceof ValidationFailureError || err instanceof CatalogValidationError) {
       return c.json(
         {
           error: {
             code: "VALIDATION_ERROR",
             message: err.message,
-            fields: err.fields,
+            ...(err.fields ? { fields: err.fields } : {}),
           },
         },
         422
+      );
+    }
+
+    if (err instanceof MediaValidationError) {
+      return c.json(
+        {
+          error: {
+            code: err.code,
+            message: err.message,
+          },
+        },
+        err.status
+      );
+    }
+
+    if (err instanceof MediaNotFoundOrForeignError || err instanceof CatalogNotFoundError) {
+      return c.json(
+        {
+          error: {
+            code: "NOT_FOUND",
+            message: err.message,
+          },
+        },
+        404
       );
     }
 

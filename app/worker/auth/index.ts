@@ -4,6 +4,7 @@ import { D1Dialect } from "kysely-d1";
 
 export interface WorkerBindings {
   DB: D1Database;
+  MEDIA: R2Bucket;
   BETTER_AUTH_URL: string;
   BETTER_AUTH_SECRET: string;
   TRACKING_SECRET?: string;

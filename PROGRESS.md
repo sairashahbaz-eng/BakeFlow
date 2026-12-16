@@ -7,7 +7,7 @@ All website work starts pending. Update after observing results.
 | [01 Local React and Worker setup](phases/01-foundation.md) | 1–2 | Done | `tsc -b`, `oxlint`, `vite build`, and 6 Vitest tests pass. Earlier `vcruntime140_1.dll` / `workerd.exe` blocker resolved; student verified T01 at `http://localhost:5173/` (`/`, `/login` reload, `/api/health` `"ok": true`, `/api/unknown` 404 `NOT_FOUND`). |
 | [02 Local D1 and owner authentication](phases/02-identity.md) | 3 | Done | `better-auth@1.7.30` + `kysely-d1@0.4.0` mounted; `0001_auth.sql` & `0002_admins.sql` applied locally; `tsc -b`, `oxlint`, `vite build`, 9/9 Vitest tests, and live `http://localhost:5173/` T02 HTTP checks pass. |
 | [03 Onboarding and approval](phases/03-stores.md) | 4 | Done | `0003_bakeries.sql` applied locally; `tsc -b` (0), `oxlint` (0), `vite build` (0), 12/12 Vitest tests (incl. T03/T04), manual browser verification (`sara-bakes` & `cocoa-house`), and live duplicate-slug `409 DUPLICATE_SLUG` check pass. |
-| [04 Menu, delivery areas and media](phases/04-catalog.md) | 5 | Pending | — |
+| [04 Menu, delivery areas and media](phases/04-catalog.md) | 5 | In Progress | `0004_catalog_media.sql` applied locally, `MEDIA` R2 binding & types generated, `tsc -b` (0), `oxlint` (0 warnings/errors), `vite build` (0), and 14/14 Vitest tests pass (including `tests/catalog.test.ts` T05 & T06). Pending: manual browser verification at `http://localhost:5173/`. |
 | [05 Customer storefront and themes](phases/05-storefront.md) | 6 | Pending | — |
 | [06 Guest cart and checkout](phases/06-checkout.md) | 7 | Pending | — |
 | [07 Owner queue and private tracking](phases/07-tracking.md) | 8 | Pending | — |
@@ -141,4 +141,16 @@ All website work starts pending. Update after observing results.
   - **Next exact task:** Review and commit Phase 03 changes when ready, optionally reinstate `sara-bakes` in Admin Console if both demo stores should appear together, then start Phase 04 (`phases/04-catalog.md`).
 - **Student explanation:**
   - Each bakery row has `owner_id` (unique per user) and `slug` (unique, normalized lowercase max 40 chars, frozen after creation). Public browsing (`/api/stores` and `/api/stores/:slug`) only returns rows where `status = 'approved'` AND `published = 1`, so pending, rejected, unpublished, or suspended stores stay hidden (`404`), while owner reads and updates always filter by `owner_id` from the server session.
+
+### Handoff — Phase 04 (In Progress, 2026-12-16)
+
+- **Date, phase, environment:** 2026-12-16, Phase 04 (`phases/04-catalog.md`), uncommitted workspace, Local Windows + Local D1 (`bakeflow-demo`) + Local R2 (`MEDIA` binding).
+- **Verified progress:**
+  - `migrations/0004_catalog_media.sql` applied locally (`No migrations to apply!`); `wrangler.jsonc` binds `MEDIA` (`bakeflow-demo-media`); `wrangler types --include-runtime=false` regenerated `MEDIA: R2Bucket` in `worker-configuration.d.ts`.
+  - `npm.cmd test` (`vitest run`) → Exit `0` (**5 files, 14/14 tests passed**: `plans.test.ts` 3/3, `worker.test.ts` 3/3, `auth.test.ts` 3/3, `stores.test.ts` 3/3, `catalog.test.ts` 2/2 covering **T05** & **T06**).
+  - `npm.cmd run typecheck` (`tsc -b`) → Exit `0`.
+  - `npm.cmd run lint` (`oxlint`) → Exit `0` (0 warnings, 0 errors across 38 files).
+  - `npm.cmd run build` (`tsc -b && vite build`) → Exit `0`.
+- **Remaining Phase 04 work:**
+  - Seed Sara Bakes and Cocoa House catalog/area fixtures (`2 lb Fudge` at PKR 2,800, `Central` delivery at PKR 250) and run manual browser verification at `http://localhost:5173/` (`/dashboard/catalog`, `/store/:slug`).
 

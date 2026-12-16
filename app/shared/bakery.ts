@@ -107,6 +107,8 @@ export const UpdateOwnerStoreSchema = z
       .optional(),
     published: z.boolean().optional(),
     resubmit: z.boolean().optional(),
+    logoId: z.string().trim().min(1).nullable().optional(),
+    bannerId: z.string().trim().min(1).nullable().optional(),
   })
   .strict();
 

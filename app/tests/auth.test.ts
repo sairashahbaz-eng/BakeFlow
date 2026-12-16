@@ -34,6 +34,7 @@ describe("Phase 02 Better Auth, D1 sessions, and role guards (T02)", () => {
     return {
       env: {
         DB: db,
+        MEDIA: {} as R2Bucket,
         BETTER_AUTH_URL: TEST_ORIGIN,
         BETTER_AUTH_SECRET: TEST_SECRET,
         ENVIRONMENT: "local",

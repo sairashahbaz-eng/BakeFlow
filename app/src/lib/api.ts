@@ -2,10 +2,18 @@ import type {
   AdminUpdateBakeryInput,
   CreateBakeryInput,
   OwnerBakeryRecord,
-  PublicBakeryDetail,
   PublicBakerySummary,
   UpdateOwnerStoreInput,
 } from "../../shared/bakery.ts";
+import type {
+  CategoryRecord,
+  DeliveryAreaRecord,
+  MediaRecord,
+  OwnerUploadKind,
+  ProductRecord,
+  PublicStorefrontDetail,
+} from "../../shared/catalog.ts";
+import type { PlanDefinition } from "../../shared/plans.ts";
 
 export interface HealthData {
   ok: true;
@@ -32,6 +40,8 @@ export interface OwnerDashboardData {
   };
   role: "owner" | "admin";
   bakery: OwnerBakeryRecord | null;
+  activeProductCount: number;
+  planLimits: PlanDefinition | null;
   phaseNote: string;
 }
 
@@ -81,7 +91,7 @@ export class ApiRequestError extends Error {
 async function requestJson<T>(
   path: string,
   options: {
-    method?: "GET" | "POST" | "PATCH";
+    method?: "GET" | "POST" | "PATCH" | "DELETE";
     body?: unknown;
     signal?: AbortSignal;
   } = {}
@@ -164,6 +174,153 @@ export function updateOwnerStore(
   });
 }
 
+export function fetchOwnerCategories(signal?: AbortSignal): Promise<CategoryRecord[]> {
+  return requestJson<CategoryRecord[]>("/api/owner/categories", { signal });
+}
+
+export function createOwnerCategory(input: {
+  name: string;
+  sortOrder?: number;
+  active?: boolean;
+}): Promise<CategoryRecord> {
+  return requestJson<CategoryRecord>("/api/owner/categories", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateOwnerCategory(
+  categoryId: string,
+  input: { name?: string; sortOrder?: number; active?: boolean }
+): Promise<CategoryRecord> {
+  return requestJson<CategoryRecord>(
+    `/api/owner/categories/${encodeURIComponent(categoryId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    }
+  );
+}
+
+export function fetchOwnerAreas(signal?: AbortSignal): Promise<DeliveryAreaRecord[]> {
+  return requestJson<DeliveryAreaRecord[]>("/api/owner/areas", { signal });
+}
+
+export function createOwnerArea(input: {
+  name: string;
+  fee: number;
+  active?: boolean;
+}): Promise<DeliveryAreaRecord> {
+  return requestJson<DeliveryAreaRecord>("/api/owner/areas", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateOwnerArea(
+  areaId: string,
+  input: { name?: string; fee?: number; active?: boolean }
+): Promise<DeliveryAreaRecord> {
+  return requestJson<DeliveryAreaRecord>(
+    `/api/owner/areas/${encodeURIComponent(areaId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    }
+  );
+}
+
+export function fetchOwnerProducts(signal?: AbortSignal): Promise<ProductRecord[]> {
+  return requestJson<ProductRecord[]>("/api/owner/products", { signal });
+}
+
+export function createOwnerProduct(input: {
+  categoryId: string;
+  name: string;
+  description?: string;
+  active?: boolean;
+  featured?: boolean;
+  imageId?: string | null;
+  variants: Array<{ label: string; price: number; active?: boolean }>;
+}): Promise<ProductRecord> {
+  return requestJson<ProductRecord>("/api/owner/products", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function updateOwnerProduct(
+  productId: string,
+  input: {
+    categoryId?: string;
+    name?: string;
+    description?: string;
+    active?: boolean;
+    featured?: boolean;
+    imageId?: string | null;
+    variants?: Array<{ id?: string; label: string; price: number; active?: boolean }>;
+  }
+): Promise<ProductRecord> {
+  return requestJson<ProductRecord>(
+    `/api/owner/products/${encodeURIComponent(productId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    }
+  );
+}
+
+export function fetchOwnerMedia(
+  kind?: OwnerUploadKind,
+  signal?: AbortSignal
+): Promise<MediaRecord[]> {
+  const suffix = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+  return requestJson<MediaRecord[]>(`/api/owner/media${suffix}`, { signal });
+}
+
+export async function uploadOwnerMediaFile(input: {
+  file: File;
+  kind: OwnerUploadKind;
+  caption?: string;
+}): Promise<MediaRecord> {
+  const form = new FormData();
+  form.append("file", input.file);
+  form.append("kind", input.kind);
+  if (input.caption) {
+    form.append("caption", input.caption);
+  }
+
+  const response = await fetch("/api/owner/media", {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+
+  const payload = (await response.json()) as {
+    data?: MediaRecord;
+  } & Partial<ApiErrorBody>;
+
+  if (!response.ok || !payload.data) {
+    throw new ApiRequestError(
+      response.status,
+      payload.error?.code ?? "UPLOAD_FAILED",
+      payload.error?.message ?? `Upload failed with HTTP ${response.status}`,
+      payload.error?.fields
+    );
+  }
+
+  return payload.data;
+}
+
+export function deleteOwnerMediaFile(mediaId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(
+    `/api/owner/media/${encodeURIComponent(mediaId)}`,
+    {
+      method: "DELETE",
+    }
+  );
+}
+
 export function fetchAdminSummary(signal?: AbortSignal): Promise<AdminSummaryData> {
   return requestJson<AdminSummaryData>("/api/admin/summary", { signal });
 }
@@ -187,10 +344,13 @@ export function updateAdminBakery(
   bakeryId: string,
   input: AdminUpdateBakeryInput
 ): Promise<OwnerBakeryRecord> {
-  return requestJson<OwnerBakeryRecord>(`/api/admin/bakeries/${encodeURIComponent(bakeryId)}`, {
-    method: "PATCH",
-    body: input,
-  });
+  return requestJson<OwnerBakeryRecord>(
+    `/api/admin/bakeries/${encodeURIComponent(bakeryId)}`,
+    {
+      method: "PATCH",
+      body: input,
+    }
+  );
 }
 
 export function fetchPublicStores(signal?: AbortSignal): Promise<PublicBakerySummary[]> {
@@ -200,8 +360,8 @@ export function fetchPublicStores(signal?: AbortSignal): Promise<PublicBakerySum
 export function fetchPublicStoreBySlug(
   slug: string,
   signal?: AbortSignal
-): Promise<PublicBakeryDetail> {
-  return requestJson<PublicBakeryDetail>(`/api/stores/${encodeURIComponent(slug)}`, {
+): Promise<PublicStorefrontDetail> {
+  return requestJson<PublicStorefrontDetail>(`/api/stores/${encodeURIComponent(slug)}`, {
     signal,
   });
 }

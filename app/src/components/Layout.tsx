@@ -57,6 +57,9 @@ export function Layout({ children }: LayoutProps) {
                 <NavLink to="/setup" className="bf-nav-link">
                   Store setup
                 </NavLink>
+                <NavLink to="/dashboard/catalog" className="bf-nav-link">
+                  Catalog
+                </NavLink>
                 {me.role === "admin" && (
                   <NavLink to="/admin" className="bf-nav-link bf-nav-admin">
                     Admin
@@ -82,7 +85,7 @@ export function Layout({ children }: LayoutProps) {
       <footer className="bf-footer">
         <div className="bf-container">
           <p style={{ margin: 0 }}>
-            BakeFlow student prototype &bull; Phase 03 Store Onboarding &amp; Approval.
+            BakeFlow student prototype &bull; Phase 04 Menu, Delivery Areas &amp; Media.
             Fictional demo accounts and pricing in PKR; no live payments or production data.
           </p>
         </div>
