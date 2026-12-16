@@ -157,3 +157,109 @@ export interface CheckoutResponseData {
   status: "pending";
   trackingUrl: string;
 }
+
+export const ORDER_STATUSES = [
+  "pending",
+  "confirmed",
+  "preparing",
+  "ready",
+  "out_for_delivery",
+  "delivered",
+  "rejected",
+  "cancelled",
+] as const;
+
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export const TERMINAL_ORDER_STATUSES: readonly OrderStatus[] = [
+  "delivered",
+  "rejected",
+  "cancelled",
+];
+
+export const UpdateOrderStatusSchema = z.object({
+  status: z.enum(ORDER_STATUSES),
+});
+
+/** Return allowed next order statuses for a given current status and fulfillment mode. */
+export function getAllowedOrderTransitions(
+  current: OrderStatus,
+  mode: FulfillmentMode
+): OrderStatus[] {
+  switch (current) {
+    case "pending":
+      return ["confirmed", "rejected"];
+    case "confirmed":
+      return ["preparing", "cancelled"];
+    case "preparing":
+      return ["ready"];
+    case "ready":
+      return mode === "pickup" ? ["delivered"] : ["out_for_delivery"];
+    case "out_for_delivery":
+      return ["delivered"];
+    case "delivered":
+    case "rejected":
+    case "cancelled":
+      return [];
+  }
+}
+
+export interface OrderItemSnapshot {
+  id: string;
+  variantId: string | null;
+  label: string;
+  unitPrice: number;
+  qty: number;
+}
+
+export interface OrderEventEntry {
+  id: string;
+  status: string;
+  actor: string;
+  occurredAt: string;
+}
+
+export interface OwnerOrderSummary {
+  id: string;
+  reference: string;
+  guestName: string;
+  phone: string;
+  mode: FulfillmentMode;
+  areaName: string | null;
+  serviceDate: string;
+  slot: ServiceSlot;
+  total: number;
+  deliveryFee: number;
+  advance: number;
+  method: PaymentMethod;
+  status: OrderStatus;
+  deliveredAt: string | null;
+  createdAt: string;
+}
+
+export interface OwnerOrderDetail extends OwnerOrderSummary {
+  address: string | null;
+  items: OrderItemSnapshot[];
+  events: OrderEventEntry[];
+  allowedTransitions: OrderStatus[];
+}
+
+export interface PrivateOrderTrackingData {
+  reference: string;
+  bakeryName: string;
+  bakerySlug: string;
+  bakeryPhone: string;
+  mode: FulfillmentMode;
+  areaName: string | null;
+  serviceDate: string;
+  slot: ServiceSlot;
+  total: number;
+  deliveryFee: number;
+  advance: number;
+  verifiedPaid: number;
+  amountDue: number;
+  method: PaymentMethod;
+  status: OrderStatus;
+  items: OrderItemSnapshot[];
+  events: OrderEventEntry[];
+}

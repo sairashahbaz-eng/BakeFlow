@@ -151,6 +151,9 @@ export function DashboardPage() {
                   <Link to="/dashboard/catalog" className="bf-btn bf-btn-secondary">
                     Menu &amp; delivery areas
                   </Link>
+                  <Link to="/dashboard/orders" className="bf-btn bf-btn-secondary">
+                    Order queue
+                  </Link>
                   {state.data.bakery.status === "approved" &&
                     state.data.bakery.published && (
                       <Link

@@ -17,6 +17,10 @@ import type {
 import type {
   CheckoutRequestInput,
   CheckoutResponseData,
+  OrderStatus,
+  OwnerOrderDetail,
+  OwnerOrderSummary,
+  PrivateOrderTrackingData,
 } from "../../shared/orders.ts";
 import type { PlanDefinition } from "../../shared/plans.ts";
 
@@ -419,6 +423,72 @@ export async function submitGuestOrder(
       payload.error?.code ?? "CHECKOUT_FAILED",
       payload.error?.message ?? `Checkout failed with HTTP ${response.status}`,
       payload.error?.fields
+    );
+  }
+
+  return payload.data;
+}
+
+export function fetchOwnerOrders(
+  params: { status?: string; serviceDate?: string },
+  signal?: AbortSignal
+): Promise<OwnerOrderSummary[]> {
+  const qs = new URLSearchParams();
+  if (params.status && params.status !== "all") {
+    qs.set("status", params.status);
+  }
+  if (params.serviceDate && params.serviceDate.trim()) {
+    qs.set("serviceDate", params.serviceDate.trim());
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return requestJson<OwnerOrderSummary[]>(`/api/owner/orders${suffix}`, { signal });
+}
+
+export function fetchOwnerOrderDetail(
+  orderId: string,
+  signal?: AbortSignal
+): Promise<OwnerOrderDetail> {
+  return requestJson<OwnerOrderDetail>(
+    `/api/owner/orders/${encodeURIComponent(orderId)}`,
+    { signal }
+  );
+}
+
+export function updateOwnerOrderStatus(
+  orderId: string,
+  status: OrderStatus
+): Promise<OwnerOrderDetail> {
+  return requestJson<OwnerOrderDetail>(
+    `/api/owner/orders/${encodeURIComponent(orderId)}/status`,
+    {
+      method: "PATCH",
+      body: { status },
+    }
+  );
+}
+
+export async function fetchPrivateOrderTracking(
+  token: string,
+  signal?: AbortSignal
+): Promise<PrivateOrderTrackingData> {
+  const response = await fetch("/api/track", {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    signal,
+  });
+
+  const payload = (await response.json()) as {
+    data?: PrivateOrderTrackingData;
+  } & Partial<ApiErrorBody>;
+
+  if (!response.ok || !payload.data) {
+    throw new ApiRequestError(
+      response.status,
+      payload.error?.code ?? "TRACKING_FAILED",
+      payload.error?.message ?? `Tracking failed with HTTP ${response.status}`
     );
   }
 

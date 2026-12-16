@@ -6,7 +6,10 @@ import {
   UpdateOwnerStoreSchema,
   type OwnerBakeryRecord,
 } from "../shared/bakery.ts";
-import { CheckoutRequestSchema } from "../shared/orders.ts";
+import {
+  CheckoutRequestSchema,
+  UpdateOrderStatusSchema,
+} from "../shared/orders.ts";
 import {
   CreateAreaSchema,
   CreateCategorySchema,
@@ -50,7 +53,14 @@ import {
   updateProductForBakery,
 } from "./db/catalog.ts";
 import { findMediaByIdForBakery, listMediaForBakery } from "./db/media.ts";
-import { CheckoutNotFoundError, createGuestOrder } from "./db/orders.ts";
+import {
+  CheckoutNotFoundError,
+  createGuestOrder,
+  getOwnerOrderDetail,
+  getPrivateOrderTracking,
+  listOwnerOrders,
+  transitionOwnerOrderStatus,
+} from "./db/orders.ts";
 import {
   MediaNotFoundOrForeignError,
   MediaValidationError,
@@ -370,6 +380,77 @@ export function createApp() {
       throw new CatalogNotFoundError("Media file not found.");
     }
     return c.json({ data: { deleted: true } }, 200);
+  });
+
+  // Owner order queue & status transitions
+  app.get("/api/owner/orders", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const status = c.req.query("status");
+    const serviceDate = c.req.query("serviceDate");
+    const orders = await listOwnerOrders(c.env.DB, bakery.id, { status, serviceDate });
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: orders }, 200);
+  });
+
+  app.get("/api/owner/orders/:id", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const order = await getOwnerOrderDetail(c.env.DB, bakery.id, c.req.param("id"));
+    c.header("Cache-Control", "no-store");
+    if (!order) {
+      throw new CatalogNotFoundError("Order not found.");
+    }
+    return c.json({ data: order }, 200);
+  });
+
+  app.patch("/api/owner/orders/:id/status", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, UpdateOrderStatusSchema);
+    const updated = await transitionOwnerOrderStatus(
+      c.env.DB,
+      bakery,
+      c.req.param("id"),
+      input.status
+    );
+    c.header("Cache-Control", "no-store");
+    if (!updated) {
+      throw new CatalogNotFoundError("Order not found.");
+    }
+    return c.json({ data: updated }, 200);
+  });
+
+  // Private customer order tracking (bearer credential from URL fragment)
+  app.get("/api/track", async (c) => {
+    const authHeader = c.req.header("Authorization") ?? "";
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    const token = match?.[1]?.trim() ?? "";
+    c.header("Cache-Control", "private, no-store");
+
+    if (!token) {
+      return c.json(
+        {
+          error: {
+            code: "UNAUTHORIZED",
+            message: "A valid tracking link credential is required.",
+          },
+        },
+        401
+      );
+    }
+
+    const tracking = await getPrivateOrderTracking(c.env.DB, token);
+    if (!tracking) {
+      return c.json(
+        {
+          error: {
+            code: "NOT_FOUND",
+            message: "Tracking link is invalid or does not match an order.",
+          },
+        },
+        404
+      );
+    }
+
+    return c.json({ data: tracking }, 200);
   });
 
   // Admin routes

@@ -10,7 +10,7 @@ All website work starts pending. Update after observing results.
 | [04 Menu, delivery areas and media](phases/04-catalog.md) | 5 | In Progress | `0004_catalog_media.sql` applied locally, `MEDIA` R2 binding & types generated, `tsc -b` (0), `oxlint` (0 warnings/errors), `vite build` (0), and 14/14 Vitest tests pass (including `tests/catalog.test.ts` T05 & T06). Pending: manual browser verification at `http://localhost:5173/`. |
 | [05 Customer storefront and themes](phases/05-storefront.md) | 6 | In Progress | `StorefrontLayout`, `StorefrontPage`, `ProductDetailPage`, per-shop `localStorage` cart, and 16/16 Vitest tests pass. Manual verification: T08 Pass (keyboard Tab + 360px/1280px no overflow); T07 partial (per-shop cart & refresh verified; multi-weight price change unverified because tested products had 1 weight option). |
 | [06 Guest cart and checkout](phases/06-checkout.md) | 7 | Done | `0005_orders.sql` applied locally; `shared/orders.ts`, `worker/db/orders.ts`, `CartCheckoutPage.tsx`, `tsc -b` (0), `oxlint` (0), `vite build` (0, `SECRETS_IN_DIST=0`), and 20/20 Vitest tests (incl. `tests/orders.test.ts` T09/T10/T11) pass. |
-| [07 Owner queue and private tracking](phases/07-tracking.md) | 8 | Pending | — |
+| [07 Owner queue and private tracking](phases/07-tracking.md) | 8 | Done | `/api/owner/orders`, `/api/owner/orders/:id/status`, `/api/track` (bearer + `private, no-store`), `OwnerOrdersPage`, `TrackOrderPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 22/22 Vitest tests (incl. `tests/tracking.test.ts` T12 & T13) pass. |
 | [08 Custom request and quote conversion](phases/08-quotes.md) | 9 | Pending | — |
 | [09 Manual receipts and deposits](phases/09-payments.md) | 10 | Pending | — |
 | [10 Reports and simulated subscriptions](phases/10-reports.md) | 11 | Pending | — |
@@ -199,4 +199,27 @@ All website work starts pending. Update after observing results.
 - **Blockers & next exact task:**
   - **Blockers:** None.
   - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `/store/:slug/checkout` in browser, commits Phase 06 when ready, then starts Phase 07 (`phases/07-tracking.md`).
+
+### Handoff — Phase 07 (2026-12-16)
+
+- **Date, phase, environment:** 2026-12-16, Phase 07 (`phases/07-tracking.md`), uncommitted workspace, Local Windows + Local D1 (`bakeflow-demo`, no remote resources modified).
+- **Implemented in `app/`:**
+  - `shared/orders.ts`: `ORDER_STATUSES`, `TERMINAL_ORDER_STATUSES`, `UpdateOrderStatusSchema`, `getAllowedOrderTransitions`, and owner/tracking DTOs.
+  - `worker/db/orders.ts` & `worker/index.ts`:
+    - `GET /api/owner/orders` (date & status filters), `GET /api/owner/orders/:id` (items snapshot + chronological events), and `PATCH /api/owner/orders/:id/status` (validates transitions, blocks terminal edits with `409`, writes atomic `events` row).
+    - `GET /api/track` (reads `Authorization: Bearer <token>`, hashes with SHA-256, returns `Cache-Control: private, no-store` redacted timeline with `amountDue` and no customer PII).
+  - `src/pages/OwnerOrdersPage.tsx`, `src/pages/TrackOrderPage.tsx`, `src/lib/api.ts`, `src/components/Layout.tsx`, `src/pages/DashboardPage.tsx`, `src/App.tsx`: `/dashboard/orders` and `/track` (reads `#token` fragment, refresh button, missing/invalid link states, manual WhatsApp contact link).
+  - `tests/tracking.test.ts`: Automated **T12** and **T13** tests.
+- **Commands & observed outputs:**
+  - `npm.cmd test` (`vitest run`) → Exit `0` (**8 files, 22/22 tests passed**, including `tests/tracking.test.ts` 2/2 for T12 & T13).
+  - `npm.cmd run typecheck` (`tsc -b`) → Exit `0`.
+  - `npm.cmd run lint` (`oxlint`) → Exit `0` (0 warnings, 0 errors across 49 files).
+  - `npm.cmd run build` (`tsc -b && vite build`) → Exit `0`.
+- **Test IDs & evidence:**
+  - `T12` (**Pass**): Editing product price (`2800` → `3500`) after checkout leaves historical order item price at `2800`; `confirmed` → `preparing` appends one chronological event; terminal `delivered` blocks further transitions (`409`); cross-owner read returns `404`.
+  - `T13` (**Pass**): Missing/invalid tracking tokens return `401`/`404` with no private data; valid token returns `200` (`private, no-store`), `amountDue`, updated `preparing` event, and no customer PII (`guestName`/`phone`/`address` omitted). Student manually verified customer private tracking in browser using the full `/track#<token>` URL fragment.
+  - See `docs/TESTS.md` Results log.
+- **Blockers & next exact task:**
+  - **Blockers:** None.
+  - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `/dashboard/orders` and `/track#<token>` in browser, commits Phase 07 when ready, then starts Phase 08 (`phases/08-quotes.md`).
 

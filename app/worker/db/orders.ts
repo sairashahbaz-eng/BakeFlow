@@ -1,13 +1,25 @@
+import type { OwnerBakeryRecord } from "../../shared/bakery.ts";
+import { normalizeSlug } from "../../shared/bakery.ts";
 import {
   calculateOrderTotals,
+  getAllowedOrderTransitions,
   isValidServiceDate,
+  TERMINAL_ORDER_STATUSES,
   type CheckoutRequestInput,
   type CheckoutResponseData,
+  type FulfillmentMode,
+  type OrderEventEntry,
+  type OrderItemSnapshot,
+  type OrderStatus,
+  type OwnerOrderDetail,
+  type OwnerOrderSummary,
+  type PaymentMethod,
+  type PrivateOrderTrackingData,
   type ResolvedVariantLine,
+  type ServiceSlot,
 } from "../../shared/orders.ts";
-import { normalizeSlug } from "../../shared/bakery.ts";
 import type { WorkerBindings } from "../auth/index.ts";
-import { BakeryConflictError } from "./bakeries.ts";
+import { BakeryConflictError, BakeryForbiddenError } from "./bakeries.ts";
 import { CatalogValidationError } from "./catalog.ts";
 
 export class CheckoutNotFoundError extends Error {
@@ -288,5 +300,298 @@ export async function createGuestOrder(
       status: "pending",
       trackingUrl: `/track#${trackingSecret}`,
     },
+  };
+}
+
+interface OrderRow {
+  id: string;
+  bakery_id: string;
+  reference: string;
+  guest_name: string;
+  phone: string;
+  mode: FulfillmentMode;
+  area_name: string | null;
+  address: string | null;
+  service_date: string;
+  slot: ServiceSlot;
+  total: number;
+  delivery_fee: number;
+  advance: number;
+  method: PaymentMethod;
+  status: OrderStatus;
+  delivered_at: string | null;
+  created_at: string;
+}
+
+function mapOwnerOrderSummary(row: OrderRow): OwnerOrderSummary {
+  return {
+    id: row.id,
+    reference: row.reference,
+    guestName: row.guest_name,
+    phone: row.phone,
+    mode: row.mode,
+    areaName: row.area_name,
+    serviceDate: row.service_date,
+    slot: row.slot,
+    total: Number(row.total),
+    deliveryFee: Number(row.delivery_fee),
+    advance: Number(row.advance),
+    method: row.method,
+    status: row.status,
+    deliveredAt: row.delivered_at,
+    createdAt: row.created_at,
+  };
+}
+
+async function loadOrderItemsAndEvents(
+  db: D1Database,
+  bakeryId: string,
+  orderId: string
+): Promise<{ items: OrderItemSnapshot[]; events: OrderEventEntry[] }> {
+  const [itemsRes, eventsRes] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, variant_id, label, unit_price, qty
+         FROM items
+         WHERE bakery_id = ? AND order_id = ?
+         ORDER BY created_at ASC`
+      )
+      .bind(bakeryId, orderId)
+      .all<{
+        id: string;
+        variant_id: string | null;
+        label: string;
+        unit_price: number;
+        qty: number;
+      }>(),
+    db
+      .prepare(
+        `SELECT id, status, actor, occurred_at
+         FROM events
+         WHERE bakery_id = ? AND order_id = ?
+         ORDER BY occurred_at ASC, created_at ASC`
+      )
+      .bind(bakeryId, orderId)
+      .all<{ id: string; status: string; actor: string; occurred_at: string }>(),
+  ]);
+
+  return {
+    items: (itemsRes.results ?? []).map((i) => ({
+      id: i.id,
+      variantId: i.variant_id,
+      label: i.label,
+      unitPrice: Number(i.unit_price),
+      qty: Number(i.qty),
+    })),
+    events: (eventsRes.results ?? []).map((e) => ({
+      id: e.id,
+      status: e.status,
+      actor: e.actor,
+      occurredAt: e.occurred_at,
+    })),
+  };
+}
+
+/** List orders strictly scoped to the signed-in owner's bakery with optional filters. */
+export async function listOwnerOrders(
+  db: D1Database,
+  bakeryId: string,
+  filters: { status?: string; serviceDate?: string }
+): Promise<OwnerOrderSummary[]> {
+  const clauses = ["bakery_id = ?"];
+  const params: unknown[] = [bakeryId];
+
+  if (filters.status && filters.status !== "all") {
+    clauses.push("status = ?");
+    params.push(filters.status);
+  }
+
+  if (filters.serviceDate && filters.serviceDate.trim()) {
+    clauses.push("service_date = ?");
+    params.push(filters.serviceDate.trim());
+  }
+
+  const res = await db
+    .prepare(
+      `SELECT id, bakery_id, reference, guest_name, phone, mode, area_name, address,
+              service_date, slot, total, delivery_fee, advance, method, status,
+              delivered_at, created_at
+       FROM orders
+       WHERE ${clauses.join(" AND ")}
+       ORDER BY service_date ASC, created_at DESC`
+    )
+    .bind(...params)
+    .all<OrderRow>();
+
+  return (res.results ?? []).map(mapOwnerOrderSummary);
+}
+
+/** Load one scoped order with its immutable item snapshots and chronological events. */
+export async function getOwnerOrderDetail(
+  db: D1Database,
+  bakeryId: string,
+  orderId: string
+): Promise<OwnerOrderDetail | null> {
+  const row = await db
+    .prepare(
+      `SELECT id, bakery_id, reference, guest_name, phone, mode, area_name, address,
+              service_date, slot, total, delivery_fee, advance, method, status,
+              delivered_at, created_at
+       FROM orders
+       WHERE id = ? AND bakery_id = ?
+       LIMIT 1`
+    )
+    .bind(orderId, bakeryId)
+    .first<OrderRow>();
+
+  if (!row) {
+    return null;
+  }
+
+  const { items, events } = await loadOrderItemsAndEvents(db, bakeryId, row.id);
+
+  return {
+    ...mapOwnerOrderSummary(row),
+    address: row.address,
+    items,
+    events,
+    allowedTransitions: getAllowedOrderTransitions(row.status, row.mode),
+  };
+}
+
+/** Validate and apply an owner status transition, recording one chronological event. */
+export async function transitionOwnerOrderStatus(
+  db: D1Database,
+  bakery: OwnerBakeryRecord,
+  orderId: string,
+  nextStatus: OrderStatus
+): Promise<OwnerOrderDetail | null> {
+  if (bakery.status === "suspended") {
+    throw new BakeryForbiddenError(
+      "STORE_SUSPENDED",
+      "Suspended stores cannot update order statuses until reinstated."
+    );
+  }
+
+  const existing = await db
+    .prepare(
+      `SELECT id, bakery_id, reference, guest_name, phone, mode, area_name, address,
+              service_date, slot, total, delivery_fee, advance, method, status,
+              delivered_at, created_at
+       FROM orders
+       WHERE id = ? AND bakery_id = ?
+       LIMIT 1`
+    )
+    .bind(orderId, bakery.id)
+    .first<OrderRow>();
+
+  if (!existing) {
+    return null;
+  }
+
+  if (TERMINAL_ORDER_STATUSES.includes(existing.status)) {
+    throw new BakeryConflictError(
+      "INVALID_STATE",
+      `Order is already in terminal state "${existing.status}" and cannot be changed.`
+    );
+  }
+
+  const allowed = getAllowedOrderTransitions(existing.status, existing.mode);
+  if (!allowed.includes(nextStatus)) {
+    throw new BakeryConflictError(
+      "INVALID_STATE",
+      `Cannot transition order from "${existing.status}" to "${nextStatus}".`
+    );
+  }
+
+  const now = new Date().toISOString();
+  const deliveredAt = nextStatus === "delivered" ? now : existing.delivered_at;
+  const eventId = `evt_${crypto.randomUUID().replace(/-/g, "")}`;
+
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE orders
+         SET status = ?, delivered_at = ?
+         WHERE id = ? AND bakery_id = ? AND status = ?`
+      )
+      .bind(nextStatus, deliveredAt, existing.id, bakery.id, existing.status),
+    db
+      .prepare(
+        `INSERT INTO events (id, bakery_id, order_id, status, actor, occurred_at, created_at)
+         VALUES (?, ?, ?, ?, 'owner', ?, ?)`
+      )
+      .bind(eventId, bakery.id, existing.id, nextStatus, now, now),
+  ]);
+
+  return getOwnerOrderDetail(db, bakery.id, existing.id);
+}
+
+/** Resolve a private order tracking bearer credential to a redacted customer timeline. */
+export async function getPrivateOrderTracking(
+  db: D1Database,
+  rawToken: string
+): Promise<PrivateOrderTrackingData | null> {
+  const token = rawToken.trim();
+  if (!/^[0-9a-f]{64}$/i.test(token)) {
+    return null;
+  }
+
+  const tokenHash = await sha256Hex(token);
+  const row = await db
+    .prepare(
+      `SELECT o.id, o.bakery_id, o.reference, o.mode, o.area_name, o.service_date,
+              o.slot, o.total, o.delivery_fee, o.advance, o.method, o.status,
+              b.name AS bakery_name, b.slug AS bakery_slug, b.phone AS bakery_phone
+       FROM orders o
+       INNER JOIN bakeries b ON b.id = o.bakery_id
+       WHERE o.token_hash = ?
+       LIMIT 1`
+    )
+    .bind(tokenHash)
+    .first<{
+      id: string;
+      bakery_id: string;
+      reference: string;
+      mode: FulfillmentMode;
+      area_name: string | null;
+      service_date: string;
+      slot: ServiceSlot;
+      total: number;
+      delivery_fee: number;
+      advance: number;
+      method: PaymentMethod;
+      status: OrderStatus;
+      bakery_name: string;
+      bakery_slug: string;
+      bakery_phone: string;
+    }>();
+
+  if (!row) {
+    return null;
+  }
+
+  const { items, events } = await loadOrderItemsAndEvents(db, row.bakery_id, row.id);
+  const total = Number(row.total);
+  const verifiedPaid = 0;
+
+  return {
+    reference: row.reference,
+    bakeryName: row.bakery_name,
+    bakerySlug: row.bakery_slug,
+    bakeryPhone: row.bakery_phone,
+    mode: row.mode,
+    areaName: row.area_name,
+    serviceDate: row.service_date,
+    slot: row.slot,
+    total,
+    deliveryFee: Number(row.delivery_fee),
+    advance: Number(row.advance),
+    verifiedPaid,
+    amountDue: Math.max(0, total - verifiedPaid),
+    method: row.method,
+    status: row.status,
+    items,
+    events,
   };
 }
