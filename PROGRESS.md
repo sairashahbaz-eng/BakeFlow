@@ -14,8 +14,8 @@ All website work starts pending. Update after observing results.
 | [08 Custom request and quote conversion](phases/08-quotes.md) | 9 | Done | `0006_quotes.sql` applied locally; `/api/stores/:slug/requests`, `/api/request`, `/api/request/decision`, `/api/owner/requests`, `CustomRequestPage`, `RequestTrackPage`, `OwnerRequestsPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 24/24 Vitest tests (incl. `tests/quotes.test.ts` T14 & T15) pass. |
 | [09 Manual receipts and deposits](phases/09-payments.md) | 10 | Done | `0007_payments.sql` applied locally; `/api/track/proofs`, `/api/owner/payments`, `/api/owner/payments/:id`, `/api/owner/orders/:id/cash`, `OwnerPaymentsPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 26/26 Vitest tests (incl. `tests/payments.test.ts` T16 & T17) pass. |
 | [10 Reports and simulated subscriptions](phases/10-reports.md) | 11 | Done | 2026-12-17 |
-| [11 Integration tests and accessibility](phases/11-quality.md) | 12 | Pending | — |
-| [12 Cloudflare and viva](phases/12-release.md) | 13–14 | Pending | — |
+| [11 Integration tests and accessibility](phases/11-quality.md) | 12 | Done | Automated (`29/29` tests, `T20` pass, `typecheck`, `lint`, `build`) + manual browser verification pass (360px/1280px, keyboard Tab/focus, empty states, Sara tenant isolation, online recovery; offline showed `"Failed to fetch"`). |
+| [12 Cloudflare and viva](phases/12-release.md) | 13–14 | In Progress | Local preflight & `wrangler deploy --dry-run` pass (`0`); remote deployment & `T21` pending explicit publish request. |
 
 ## Append a handoff after each session
 
@@ -288,4 +288,44 @@ All website work starts pending. Update after observing results.
 - **Blockers & next exact task:**
   - **Blockers:** None.
   - **Next exact task:** Commit Phase 10 when ready, then start Phase 11 (`phases/11-hardening-and-deploy.md`).
+
+### Handoff — Phase 11 (2026-12-17)
+- **What changed:**
+  - `app/tests/helpers/mock-d1.ts`: Added `BEGIN` / `COMMIT` / `ROLLBACK` transaction wrapping to `batch()` so failed batches roll back atomically like D1.
+  - `app/tests/integration.test.ts`: Added **T20** integration test applying fresh local migrations and verifying a failed checkout batch leaves `0` orphan rows in `orders`, `items`, and `events`.
+  - `app/package.json`: Added `"test:integration": "vitest run tests/integration.test.ts"`.
+- **Verification commands:**
+  - `npm.cmd run typecheck` (`tsc -b`): Exit `0`.
+  - `npm.cmd test` (`vitest run`): Exit `0` (**12 test files, 29/29 tests passed**, including `tests/integration.test.ts` 1/1).
+  - `npm.cmd run test:integration`: Exit `0` (`tests/integration.test.ts` 1/1).
+  - `npm.cmd run lint` (`oxlint`): Exit `0` (0 warnings, 0 errors across 63 files).
+  - `npm.cmd run build` (`tsc -b && vite build`): Exit `0`.
+- **Test IDs & evidence:**
+  - `T20` (**Pass**): Automated `tests/integration.test.ts` (fresh migrations applied, failed checkout batch returns `500` and leaves `0` orphan rows in `orders`, `items`, and `events`).
+  - **Manual browser verification (2026-12-17, `http://localhost:5173/`):**
+    - Cocoa House storefront (after reinstatement) and Sara Bakes storefront: **Pass**.
+    - Sara Bakes reports tenant isolation: **Pass** (`Rs 0` delivered sales, `Rs 0` verified collections, `2` active orders; no Cocoa House data).
+    - Responsive checks at `360px` and `1280px` + keyboard Tab navigation and visible focus: **Pass**.
+    - Payments empty state and Custom Requests empty state: **Pass**.
+    - Offline API request & online recovery: Browser displayed `"Failed to fetch"` while offline, and Reports loaded successfully again when back online. (*Limitation: a custom in-app offline error message was not verified.*)
+  - See `docs/TESTS.md` Results log.
+- **Blockers & next exact task:**
+  - **Blockers:** None.
+  - **Next exact task:** Commit Phase 11 when ready, then proceed to Phase 12 (`phases/12-release.md`).
+
+### Handoff — Phase 12 (2026-12-17)
+- **Date, phase, environment:** 2026-12-17, Phase 12 (`phases/12-release.md`), uncommitted workspace, Local Windows (local preflight & release deliverables only; no remote deployment).
+- **Local release deliverables added:**
+  - `docs/USER_GUIDE.md`: Owner & Admin user guide.
+  - `docs/DIAGRAMS.md`: Updated system architecture and order/payment/tracking Mermaid diagrams.
+  - `docs/AI_LOG.md`: Phase 01–12 AI use and human verification log.
+  - `docs/VIVA_SCRIPT.md`: Viva presentation script covering architecture, features, security, testing, limitations, and deployment status.
+- **Commands & observed outputs:**
+  - `npx.cmd wrangler deploy --dry-run`: Exit `0` (`Total Upload: 1710.64 KiB / gzip: 371.19 KiB`, bindings `env.DB (bakeflow-demo)` and `env.MEDIA (bakeflow-demo-media)`).
+- **Test IDs & evidence:**
+  - `T21` (**Unrun**): Remote deployment and hosted URL verification (`T21`) remain pending until an explicit publish request.
+  - See `docs/TESTS.md` Results log.
+- **Blockers & next exact task:**
+  - **Blockers:** Remote deployment not yet requested.
+  - **Next exact task:** Explicitly request remote deployment when ready to run `T21`, or keep local backup demo for viva.
 

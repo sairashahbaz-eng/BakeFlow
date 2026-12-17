@@ -114,10 +114,17 @@ export function createTestD1(): { db: D1Database; sqlite: DatabaseSync } {
     },
     async batch(statements: D1PreparedStatement[]) {
       const results: D1Result[] = [];
-      for (const stmt of statements) {
-        results.push(await stmt.all());
+      sqlite.exec('BEGIN');
+      try {
+        for (const stmt of statements) {
+          results.push(await stmt.all());
+        }
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (err) {
+        sqlite.exec('ROLLBACK');
+        throw err;
       }
-      return results;
     },
     async exec(query: string) {
       sqlite.exec(query);
