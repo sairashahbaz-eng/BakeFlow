@@ -375,6 +375,42 @@ a {
   }
 }
 
+.bf-chart {
+  display: grid;
+  gap: 10px;
+}
+
+.bf-chart-row {
+  display: grid;
+  grid-template-columns: 105px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+
+.bf-chart-date {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.bf-chart-track {
+  height: 16px;
+  background: var(--bf-paper);
+  border: 1px solid var(--bf-border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.bf-chart-bar {
+  height: 100%;
+  background: var(--bf-primary);
+  border-radius: 999px;
+}
+
+.bf-chart-val {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .bf-main {
   flex: 1;
   padding: 24px 0 48px;

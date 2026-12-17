@@ -32,7 +32,7 @@ import type {
   PrivateRequestDetail,
   RequestDecisionResult,
 } from "../../shared/quotes.ts";
-import type { PlanDefinition } from "../../shared/plans.ts";
+import type { PlanDefinition, PlanId } from "../../shared/plans.ts";
 
 export interface HealthData {
   ok: true;
@@ -538,6 +538,27 @@ export async function uploadOrderPaymentProof(
     );
   }
   return payload.data;
+}
+
+export interface DailyReportPoint {
+  date: string;
+  deliveredSales: number;
+  verifiedCollections: number;
+}
+
+export interface OwnerReportData {
+  plan: PlanId;
+  simulatedPlanLabel: string;
+  sevenDayBreakdownEnabled: boolean;
+  deliveredOrdersCount: number;
+  activeOrdersCount: number;
+  deliveredSalesTotal: number;
+  verifiedCollectionsTotal: number;
+  dailyBreakdown: DailyReportPoint[] | null;
+}
+
+export function fetchOwnerReports(signal?: AbortSignal): Promise<OwnerReportData> {
+  return requestJson<OwnerReportData>("/api/owner/reports", { signal });
 }
 
 export function fetchOwnerPayments(

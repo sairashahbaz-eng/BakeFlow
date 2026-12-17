@@ -77,6 +77,7 @@ import {
   reviewOwnerPayment,
   submitGuestPaymentProof,
 } from "./db/payments.ts";
+import { getOwnerReports } from "./db/reports.ts";
 import {
   createCustomRequest,
   decidePrivateRequest,
@@ -586,6 +587,13 @@ export function createApp() {
     );
     c.header("Cache-Control", "no-store");
     return c.json({ data: payment }, 201);
+  });
+
+  app.get("/api/owner/reports", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const report = await getOwnerReports(c.env.DB, bakery);
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: report }, 200);
   });
 
   // Owner custom requests & quotes

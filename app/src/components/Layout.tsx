@@ -66,6 +66,9 @@ export function Layout({ children }: LayoutProps) {
                 <NavLink to="/dashboard/payments" className="bf-nav-link">
                   Payments
                 </NavLink>
+                <NavLink to="/dashboard/reports" className="bf-nav-link">
+                  Reports
+                </NavLink>
                 <NavLink to="/dashboard/requests" className="bf-nav-link">
                   Requests
                 </NavLink>

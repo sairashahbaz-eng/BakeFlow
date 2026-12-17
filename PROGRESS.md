@@ -13,7 +13,7 @@ All website work starts pending. Update after observing results.
 | [07 Owner queue and private tracking](phases/07-tracking.md) | 8 | Done | `/api/owner/orders`, `/api/owner/orders/:id/status`, `/api/track` (bearer + `private, no-store`), `OwnerOrdersPage`, `TrackOrderPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 22/22 Vitest tests (incl. `tests/tracking.test.ts` T12 & T13) pass. |
 | [08 Custom request and quote conversion](phases/08-quotes.md) | 9 | Done | `0006_quotes.sql` applied locally; `/api/stores/:slug/requests`, `/api/request`, `/api/request/decision`, `/api/owner/requests`, `CustomRequestPage`, `RequestTrackPage`, `OwnerRequestsPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 24/24 Vitest tests (incl. `tests/quotes.test.ts` T14 & T15) pass. |
 | [09 Manual receipts and deposits](phases/09-payments.md) | 10 | Done | `0007_payments.sql` applied locally; `/api/track/proofs`, `/api/owner/payments`, `/api/owner/payments/:id`, `/api/owner/orders/:id/cash`, `OwnerPaymentsPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 26/26 Vitest tests (incl. `tests/payments.test.ts` T16 & T17) pass. |
-| [10 Reports and simulated subscriptions](phases/10-reports.md) | 11 | Pending | — |
+| [10 Reports and simulated subscriptions](phases/10-reports.md) | 11 | Done | 2026-12-17 |
 | [11 Integration tests and accessibility](phases/11-quality.md) | 12 | Pending | — |
 | [12 Cloudflare and viva](phases/12-release.md) | 13–14 | Pending | — |
 
@@ -198,7 +198,6 @@ All website work starts pending. Update after observing results.
   - See `docs/TESTS.md` Results log.
 - **Blockers & next exact task:**
   - **Blockers:** None.
-  - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `/store/:slug/checkout` in browser, commits Phase 06 when ready, then starts Phase 07 (`phases/07-tracking.md`).
 
 ### Handoff — Phase 07 (2026-12-16)
 
@@ -221,7 +220,6 @@ All website work starts pending. Update after observing results.
   - See `docs/TESTS.md` Results log.
 - **Blockers & next exact task:**
   - **Blockers:** None.
-  - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `/dashboard/orders` and `/track#<token>` in browser, commits Phase 07 when ready, then starts Phase 08 (`phases/08-quotes.md`).
 
 ### Handoff — Phase 08 (2026-12-16)
 
@@ -270,8 +268,24 @@ All website work starts pending. Update after observing results.
   - See `docs/TESTS.md` Results log.
 - **Blockers & next exact task:**
   - **Blockers:** None.
-  - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify T16 & T17 in browser (`/track#<token>`, `/dashboard/payments`, `/dashboard/orders`), commits Phase 09 when ready, then starts Phase 10 (`phases/10-reports.md`).
+
+### Handoff — Phase 10 (2026-12-17)
+- **What changed:**
+  - `app/worker/db/reports.ts`: Added `getOwnerReports(db, bakery, now?)` querying delivered orders (`orders.status = 'delivered'`) and verified payments (`payments.status = 'verified'`) separately with `Asia/Karachi` date grouping, simulated plan labels, and Premium-only 7-day `dailyBreakdown`.
+  - `app/worker/index.ts`: Mounted `GET /api/owner/reports` (`requireAuth`, `Cache-Control: no-store`).
+  - `app/src/lib/api.ts`: Added `DailyReportPoint`, `OwnerReportData`, and `fetchOwnerReports()`.
+  - `app/src/pages/OwnerReportsPage.tsx`, `app/src/App.tsx`, `app/src/components/Layout.tsx`, `app/src/index.css`: Added `/dashboard/reports` route, `Reports` nav link, and accessible CSS 7-day bar chart (`.bf-chart*`).
+  - `app/tests/reports.test.ts`: Added automated tests for `T18` and `T19`.
+- **Verification commands:**
+  - `npm.cmd test` (`vitest run`): Exit `0` (**11 test files, 28/28 tests passed**, including `tests/reports.test.ts` 2/2).
+  - `npm.cmd run typecheck` (`tsc -b`): Exit `0`.
+  - `npm.cmd run lint` (`oxlint`): Exit `0` (0 warnings, 0 errors across 62 files).
+  - `npm.cmd run build` (`tsc -b && vite build`): Exit `0`.
+- **Test IDs & evidence:**
+  - `T18` (**Pass**): Automated `tests/reports.test.ts` (`3050 + 5100 = 8150` delivered & verified collections in Cocoa, `0` in Sara, 7-day breakdown) + manual browser verification (`http://localhost:5173/dashboard/reports`): Cocoa House Premium reports initially showed `Rs 5,100` delivered sales and `Rs 5,100` verified collections; after creating and delivering a standard order for `Rs 3,200` (`2 lb fudge Rs 2,800 + Karachi delivery Rs 400`) and recording full cash payment of `Rs 3,200` before delivery, reports refreshed to `Rs 8,300` delivered sales and `Rs 8,300` verified collections with the Premium 7-day chart visible. Sara Bakes Free reports showed `Rs 0` sales and `Rs 0` collections with no Cocoa House data leakage. (*Note: Actual total is `Rs 8,300` rather than the handbook's `Rs 8,150` because the configured Karachi delivery fee is `Rs 400` instead of `Rs 250` — expected fixture/configuration difference, not a failure.*)
+  - `T19` (**Pass**): Automated `tests/reports.test.ts` (downgrade Premium -> Free disables 7-day breakdown, suspend hides `/api/stores/cocoa-house` `404` while `/api/track` remains `200`, reinstate restores `200`) + manual browser verification (`http://localhost:5173/`): Admin downgraded Cocoa House from Premium to Free (existing records/reports remained available, Premium chart hidden, 6th active product blocked by Free plan limit, gallery upload blocked on Free); suspended Cocoa House public storefront returned unavailable/hidden message; fresh guest order `BF-CZWSHZ` (`Rs 3,200`, COD, pending/unpaid) remained accessible and refreshable on its private tracking page with order details, payment status, amount due, and timeline (no owner/admin controls); Admin reinstated Cocoa House and public storefront became accessible again.
+  - See `docs/TESTS.md` Results log.
 - **Blockers & next exact task:**
   - **Blockers:** None.
-  - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `/store/cocoa-house/custom`, `/dashboard/requests`, and `/request#<token>`, commits Phase 08 when ready, then starts Phase 09 (`phases/09-payments.md`).
+  - **Next exact task:** Commit Phase 10 when ready, then start Phase 11 (`phases/11-hardening-and-deploy.md`).
 
