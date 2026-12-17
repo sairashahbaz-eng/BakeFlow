@@ -11,6 +11,11 @@ import {
   UpdateOrderStatusSchema,
 } from "../shared/orders.ts";
 import {
+  RecordCashPaymentSchema,
+  ReviewPaymentSchema,
+  SubmitPaymentProofSchema,
+} from "../shared/payments.ts";
+import {
   CreateCustomRequestSchema,
   CreateQuoteSchema,
   RequestDecisionSchema,
@@ -66,6 +71,12 @@ import {
   listOwnerOrders,
   transitionOwnerOrderStatus,
 } from "./db/orders.ts";
+import {
+  listOwnerPayments,
+  recordOwnerCashPayment,
+  reviewOwnerPayment,
+  submitGuestPaymentProof,
+} from "./db/payments.ts";
 import {
   createCustomRequest,
   decidePrivateRequest,
@@ -464,6 +475,117 @@ export function createApp() {
     }
 
     return c.json({ data: tracking }, 200);
+  });
+
+  // Guest payment proof upload (bearer credential + Idempotency-Key)
+  app.post("/api/track/proofs", async (c) => {
+    const authHeader = c.req.header("Authorization") ?? "";
+    const token = authHeader.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
+    c.header("Cache-Control", "private, no-store");
+
+    if (!token) {
+      return c.json(
+        {
+          error: {
+            code: "UNAUTHORIZED",
+            message: "A valid tracking link credential is required.",
+          },
+        },
+        401
+      );
+    }
+
+    const idempotencyKey = c.req.header("Idempotency-Key")?.trim() ?? "";
+    if (idempotencyKey.length < 16) {
+      throw new ValidationFailureError("Idempotency-Key header is required.", {
+        idempotencyKey: "Provide a random Idempotency-Key header (at least 16 characters).",
+      });
+    }
+
+    let formData: FormData;
+    try {
+      formData = await c.req.formData();
+    } catch {
+      throw new ValidationFailureError("Multipart form data is required.", {
+        file: "Upload a valid multipart payment proof form.",
+      });
+    }
+
+    const fileEntry = formData.get("file");
+    if (!(fileEntry instanceof File)) {
+      throw new ValidationFailureError("Please attach a payment proof image.", {
+        file: "Proof image file is required.",
+      });
+    }
+
+    const parsed = SubmitPaymentProofSchema.safeParse({
+      method: String(formData.get("method") ?? "").trim(),
+      amount: Number(formData.get("amount") ?? 0),
+    });
+    if (!parsed.success) {
+      const fields: Record<string, string> = {};
+      for (const issue of parsed.error.issues) {
+        const key = issue.path.length > 0 ? issue.path.join(".") : "_form";
+        if (!fields[key]) fields[key] = issue.message;
+      }
+      throw new ValidationFailureError("Please fix the highlighted fields.", fields);
+    }
+
+    const created = await submitGuestPaymentProof(c.env, token, idempotencyKey, {
+      method: parsed.data.method,
+      amount: parsed.data.amount,
+      file: fileEntry,
+    });
+    if (!created) {
+      return c.json(
+        {
+          error: {
+            code: "NOT_FOUND",
+            message: "Tracking link is invalid or does not match an order.",
+          },
+        },
+        404
+      );
+    }
+
+    return c.json({ data: created }, 201);
+  });
+
+  // Owner payments & cash collection
+  app.get("/api/owner/payments", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const payments = await listOwnerPayments(c.env.DB, bakery.id, c.req.query("status"));
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: payments }, 200);
+  });
+
+  app.patch("/api/owner/payments/:id", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, ReviewPaymentSchema);
+    const updated = await reviewOwnerPayment(
+      c.env.DB,
+      bakery,
+      c.req.param("id"),
+      input.action
+    );
+    c.header("Cache-Control", "no-store");
+    if (!updated) {
+      throw new CatalogNotFoundError("Payment entry not found.");
+    }
+    return c.json({ data: updated }, 200);
+  });
+
+  app.post("/api/owner/orders/:id/cash", requireAuth, async (c) => {
+    const bakery = await requireOwnerBakery(c);
+    const input = await parseBody(c, RecordCashPaymentSchema);
+    const payment = await recordOwnerCashPayment(
+      c.env.DB,
+      bakery,
+      c.req.param("id"),
+      input.amount
+    );
+    c.header("Cache-Control", "no-store");
+    return c.json({ data: payment }, 201);
   });
 
   // Owner custom requests & quotes

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { OrderPaymentState, PaymentRecord } from "./payments.ts";
 
 export const SERVICE_SLOTS = ["12-15", "16-19"] as const;
 export const FULFILLMENT_MODES = ["delivery", "pickup"] as const;
@@ -239,6 +240,10 @@ export interface OwnerOrderSummary {
 
 export interface OwnerOrderDetail extends OwnerOrderSummary {
   address: string | null;
+  verifiedPaid: number;
+  amountDue: number;
+  paymentStatus: OrderPaymentState;
+  payments: PaymentRecord[];
   items: OrderItemSnapshot[];
   events: OrderEventEntry[];
   allowedTransitions: OrderStatus[];
@@ -258,6 +263,8 @@ export interface PrivateOrderTrackingData {
   advance: number;
   verifiedPaid: number;
   amountDue: number;
+  paymentStatus: OrderPaymentState;
+  payments: PaymentRecord[];
   method: PaymentMethod;
   status: OrderStatus;
   items: OrderItemSnapshot[];

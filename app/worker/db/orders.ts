@@ -18,9 +18,11 @@ import {
   type ResolvedVariantLine,
   type ServiceSlot,
 } from "../../shared/orders.ts";
+import { computeOrderPaymentState } from "../../shared/payments.ts";
 import type { WorkerBindings } from "../auth/index.ts";
 import { BakeryConflictError, BakeryForbiddenError } from "./bakeries.ts";
 import { CatalogValidationError } from "./catalog.ts";
+import { getOrderPaymentsSummary } from "./payments.ts";
 
 export class CheckoutNotFoundError extends Error {
   constructor(message: string) {
@@ -448,11 +450,19 @@ export async function getOwnerOrderDetail(
     return null;
   }
 
-  const { items, events } = await loadOrderItemsAndEvents(db, bakeryId, row.id);
+  const [{ items, events }, { verifiedPaid, payments }] = await Promise.all([
+    loadOrderItemsAndEvents(db, bakeryId, row.id),
+    getOrderPaymentsSummary(db, bakeryId, row.id),
+  ]);
+  const total = Number(row.total);
 
   return {
     ...mapOwnerOrderSummary(row),
     address: row.address,
+    verifiedPaid,
+    amountDue: Math.max(0, total - verifiedPaid),
+    paymentStatus: computeOrderPaymentState(total, verifiedPaid),
+    payments,
     items,
     events,
     allowedTransitions: getAllowedOrderTransitions(row.status, row.mode),
@@ -501,6 +511,31 @@ export async function transitionOwnerOrderStatus(
     throw new BakeryConflictError(
       "INVALID_STATE",
       `Cannot transition order from "${existing.status}" to "${nextStatus}".`
+    );
+  }
+
+  const { verifiedPaid } = await getOrderPaymentsSummary(db, bakery.id, existing.id);
+  const total = Number(existing.total);
+  const advance = Number(existing.advance);
+
+  if (nextStatus === "confirmed" && advance > 0 && verifiedPaid < advance) {
+    throw new BakeryConflictError(
+      "INVALID_STATE",
+      `Cannot confirm order until the required advance deposit (PKR ${advance}) is verified.`
+    );
+  }
+
+  if (nextStatus === "cancelled" && verifiedPaid > 0) {
+    throw new BakeryConflictError(
+      "INVALID_STATE",
+      "Orders with verified payments cannot be cancelled in this prototype."
+    );
+  }
+
+  if (nextStatus === "delivered" && verifiedPaid < total) {
+    throw new BakeryConflictError(
+      "INVALID_STATE",
+      `Cannot mark order delivered while PKR ${total - verifiedPaid} remains unpaid.`
     );
   }
 
@@ -571,9 +606,11 @@ export async function getPrivateOrderTracking(
     return null;
   }
 
-  const { items, events } = await loadOrderItemsAndEvents(db, row.bakery_id, row.id);
+  const [{ items, events }, { verifiedPaid, payments }] = await Promise.all([
+    loadOrderItemsAndEvents(db, row.bakery_id, row.id),
+    getOrderPaymentsSummary(db, row.bakery_id, row.id),
+  ]);
   const total = Number(row.total);
-  const verifiedPaid = 0;
 
   return {
     reference: row.reference,
@@ -589,6 +626,8 @@ export async function getPrivateOrderTracking(
     advance: Number(row.advance),
     verifiedPaid,
     amountDue: Math.max(0, total - verifiedPaid),
+    paymentStatus: computeOrderPaymentState(total, verifiedPaid),
+    payments,
     method: row.method,
     status: row.status,
     items,

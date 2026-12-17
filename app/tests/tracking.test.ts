@@ -318,6 +318,22 @@ describe("Phase 07 Owner queue & private tracking (T12, T13)", () => {
       },
       env
     );
+    // Collect full COD cash (2800) before marking delivered (Phase 09 payment gate)
+    const cashRes = await app.request(
+      `/api/owner/orders/${orderId}/cash`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie: cocoaCookie,
+          origin: TEST_ORIGIN,
+        },
+        body: JSON.stringify({ amount: 2800 }),
+      },
+      env
+    );
+    expect(cashRes.status).toBe(201);
+
     const deliveredRes = await app.request(
       `/api/owner/orders/${orderId}/status`,
       {

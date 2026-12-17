@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import type { PrivateOrderTrackingData } from "../../shared/orders.ts";
+import {
+  DEMO_TRANSFER_INSTRUCTIONS,
+  type PaymentProofMethod,
+} from "../../shared/payments.ts";
 import { formatPkr } from "../../shared/plans.ts";
-import { ApiRequestError, fetchPrivateOrderTracking } from "../lib/api.ts";
+import {
+  ApiRequestError,
+  fetchPrivateOrderTracking,
+  uploadOrderPaymentProof,
+} from "../lib/api.ts";
 import { buildWhatsAppUrl } from "../lib/cart.ts";
 
 type TrackState =
@@ -21,6 +29,14 @@ export function TrackOrderPage() {
   const [state, setState] = useState<TrackState>(() =>
     readTokenFromHash() ? { status: "loading" } : { status: "missing" }
   );
+  const [proofMethod, setProofMethod] = useState<PaymentProofMethod>("bank");
+  const [proofAmount, setProofAmount] = useState<string>("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [proofFeedback, setProofFeedback] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
 
   const refreshTracking = useCallback(async () => {
     if (!token) {
@@ -49,6 +65,9 @@ export function TrackOrderPage() {
       .then((data) => {
         if (!controller.signal.aborted) {
           setState({ status: "ready", data });
+          setProofAmount((prev) =>
+            prev || String(data.advance > 0 && data.verifiedPaid < data.advance ? data.advance : data.amountDue)
+          );
         }
       })
       .catch((err) => {
@@ -64,6 +83,51 @@ export function TrackOrderPage() {
 
     return () => controller.abort();
   }, [token]);
+
+  async function handleProofSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !proofFile) {
+      setProofFeedback({
+        kind: "error",
+        text: "Choose a JPEG, PNG, or WebP receipt image.",
+      });
+      return;
+    }
+    const amount = Number(proofAmount);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      setProofFeedback({
+        kind: "error",
+        text: "Enter a positive whole PKR amount.",
+      });
+      return;
+    }
+
+    setUploading(true);
+    setProofFeedback(null);
+    try {
+      const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+        b.toString(16).padStart(2, "0")
+      ).join("");
+      await uploadOrderPaymentProof(token, key, {
+        method: proofMethod,
+        amount,
+        file: proofFile,
+      });
+      setProofFile(null);
+      setProofFeedback({
+        kind: "success",
+        text: "Payment proof uploaded. Amount due updates only after owner verification.",
+      });
+      await refreshTracking();
+    } catch (err) {
+      setProofFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not upload proof.",
+      });
+    } finally {
+      setUploading(false);
+    }
+  }
 
   return (
     <section className="bf-form-panel" aria-labelledby="track-heading">
@@ -111,9 +175,112 @@ export function TrackOrderPage() {
             </p>
             <p style={{ margin: 0 }}>
               <strong>Total:</strong> {formatPkr(state.data.total)} &bull;{" "}
-              <strong>Amount due:</strong> {formatPkr(state.data.amountDue)} (
-              {state.data.method.toUpperCase()})
+              <strong>Verified paid:</strong> {formatPkr(state.data.verifiedPaid)} &bull;{" "}
+              <strong>Amount due:</strong> {formatPkr(state.data.amountDue)}
             </p>
+            <p style={{ margin: 0 }}>
+              <strong>Payment status:</strong>{" "}
+              <span className="bf-badge">{state.data.paymentStatus.toUpperCase()}</span>{" "}
+              ({state.data.method.toUpperCase()})
+            </p>
+
+            {state.data.amountDue > 0 &&
+              state.data.status !== "rejected" &&
+              state.data.status !== "cancelled" && (
+                <div className="bf-card" style={{ background: "var(--bf-paper)" }}>
+                  <strong>Upload manual payment proof (Demo)</strong>
+                  <ul className="bf-list" style={{ fontSize: "0.9rem" }}>
+                    {DEMO_TRANSFER_INSTRUCTIONS.map((inst) => (
+                      <li key={inst.method}>
+                        <strong>{inst.label}:</strong> {inst.accountTitle} &mdash;{" "}
+                        <code className="bf-code">{inst.accountNumber}</code>
+                      </li>
+                    ))}
+                  </ul>
+                  <form className="bf-form" onSubmit={(e) => void handleProofSubmit(e)}>
+                    <div className="bf-grid bf-grid-2">
+                      <div className="bf-field">
+                        <label htmlFor="proof-method" className="bf-label">
+                          Transfer channel
+                        </label>
+                        <select
+                          id="proof-method"
+                          className="bf-input"
+                          value={proofMethod}
+                          disabled={uploading}
+                          onChange={(e) =>
+                            setProofMethod(e.target.value as PaymentProofMethod)
+                          }
+                        >
+                          <option value="bank">Bank Transfer</option>
+                          <option value="jazzcash">JazzCash</option>
+                          <option value="easypaisa">Easypaisa</option>
+                        </select>
+                      </div>
+                      <div className="bf-field">
+                        <label htmlFor="proof-amount" className="bf-label">
+                          Amount (PKR)
+                        </label>
+                        <input
+                          id="proof-amount"
+                          type="number"
+                          min="1"
+                          className="bf-input"
+                          value={proofAmount}
+                          disabled={uploading}
+                          onChange={(e) => setProofAmount(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="bf-field">
+                      <label htmlFor="proof-file" className="bf-label">
+                        Receipt image (JPEG, PNG, WebP up to 3 MiB)
+                      </label>
+                      <input
+                        id="proof-file"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="bf-file-input"
+                        disabled={uploading}
+                        onChange={(e) => setProofFile(e.target.files?.[0] ?? null)}
+                      />
+                    </div>
+                    {proofFeedback && (
+                      <div
+                        className={
+                          proofFeedback.kind === "success"
+                            ? "bf-status bf-status-success"
+                            : "bf-status bf-status-error"
+                        }
+                        role={proofFeedback.kind === "error" ? "alert" : "status"}
+                      >
+                        <span>{proofFeedback.text}</span>
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      className="bf-btn bf-btn-primary"
+                      disabled={uploading}
+                    >
+                      {uploading ? "Uploading..." : "Submit proof"}
+                    </button>
+                  </form>
+                </div>
+              )}
+
+            {state.data.payments.length > 0 && (
+              <div>
+                <strong>Payment history</strong>
+                <ul className="bf-list">
+                  {state.data.payments.map((p) => (
+                    <li key={p.id}>
+                      {p.method.toUpperCase()} &mdash; {formatPkr(p.amount)} (
+                      <strong>{p.status}</strong>)
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <div>
               <strong>Items</strong>

@@ -24,6 +24,10 @@ import type {
   PrivateOrderTrackingData,
 } from "../../shared/orders.ts";
 import type {
+  PaymentProofMethod,
+  PaymentRecord,
+} from "../../shared/payments.ts";
+import type {
   OwnerCustomRequestRecord,
   PrivateRequestDetail,
   RequestDecisionResult,
@@ -499,6 +503,75 @@ export async function fetchPrivateOrderTracking(
   }
 
   return payload.data;
+}
+
+export async function uploadOrderPaymentProof(
+  token: string,
+  idempotencyKey: string,
+  input: { method: PaymentProofMethod; amount: number; file: File }
+): Promise<PaymentRecord> {
+  const form = new FormData();
+  form.append("method", input.method);
+  form.append("amount", String(input.amount));
+  form.append("file", input.file);
+
+  const response = await fetch("/api/track/proofs", {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${token}`,
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: form,
+  });
+
+  const payload = (await response.json()) as {
+    data?: PaymentRecord;
+  } & Partial<ApiErrorBody>;
+
+  if (!response.ok || !payload.data) {
+    throw new ApiRequestError(
+      response.status,
+      payload.error?.code ?? "UPLOAD_FAILED",
+      payload.error?.message ?? `Proof upload failed with HTTP ${response.status}`,
+      payload.error?.fields
+    );
+  }
+  return payload.data;
+}
+
+export function fetchOwnerPayments(
+  status?: string,
+  signal?: AbortSignal
+): Promise<PaymentRecord[]> {
+  const suffix = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
+  return requestJson<PaymentRecord[]>(`/api/owner/payments${suffix}`, { signal });
+}
+
+export function reviewOwnerPaymentApi(
+  paymentId: string,
+  action: "verify" | "reject"
+): Promise<PaymentRecord> {
+  return requestJson<PaymentRecord>(
+    `/api/owner/payments/${encodeURIComponent(paymentId)}`,
+    {
+      method: "PATCH",
+      body: { action },
+    }
+  );
+}
+
+export function recordOrderCashPayment(
+  orderId: string,
+  amount: number
+): Promise<PaymentRecord> {
+  return requestJson<PaymentRecord>(
+    `/api/owner/orders/${encodeURIComponent(orderId)}/cash`,
+    {
+      method: "POST",
+      body: { amount },
+    }
+  );
 }
 
 export async function submitCustomRequest(

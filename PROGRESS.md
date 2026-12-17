@@ -12,7 +12,7 @@ All website work starts pending. Update after observing results.
 | [06 Guest cart and checkout](phases/06-checkout.md) | 7 | Done | `0005_orders.sql` applied locally; `shared/orders.ts`, `worker/db/orders.ts`, `CartCheckoutPage.tsx`, `tsc -b` (0), `oxlint` (0), `vite build` (0, `SECRETS_IN_DIST=0`), and 20/20 Vitest tests (incl. `tests/orders.test.ts` T09/T10/T11) pass. |
 | [07 Owner queue and private tracking](phases/07-tracking.md) | 8 | Done | `/api/owner/orders`, `/api/owner/orders/:id/status`, `/api/track` (bearer + `private, no-store`), `OwnerOrdersPage`, `TrackOrderPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 22/22 Vitest tests (incl. `tests/tracking.test.ts` T12 & T13) pass. |
 | [08 Custom request and quote conversion](phases/08-quotes.md) | 9 | Done | `0006_quotes.sql` applied locally; `/api/stores/:slug/requests`, `/api/request`, `/api/request/decision`, `/api/owner/requests`, `CustomRequestPage`, `RequestTrackPage`, `OwnerRequestsPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 24/24 Vitest tests (incl. `tests/quotes.test.ts` T14 & T15) pass. |
-| [09 Manual receipts and deposits](phases/09-payments.md) | 10 | Pending | — |
+| [09 Manual receipts and deposits](phases/09-payments.md) | 10 | Done | `0007_payments.sql` applied locally; `/api/track/proofs`, `/api/owner/payments`, `/api/owner/payments/:id`, `/api/owner/orders/:id/cash`, `OwnerPaymentsPage`, `tsc -b` (0), `oxlint` (0), `vite build` (0), and 26/26 Vitest tests (incl. `tests/payments.test.ts` T16 & T17) pass. |
 | [10 Reports and simulated subscriptions](phases/10-reports.md) | 11 | Pending | — |
 | [11 Integration tests and accessibility](phases/11-quality.md) | 12 | Pending | — |
 | [12 Cloudflare and viva](phases/12-release.md) | 13–14 | Pending | — |
@@ -245,6 +245,32 @@ All website work starts pending. Update after observing results.
   - `T15` (**Pass**): Parallel double-accept creates `1` order (`total: 5100, delivery_fee: 0, advance: 2550`) with identical `orderReference`; declined and expired quotes cannot convert (`409`).
   - **Manual browser verification (2026-12-16, `http://localhost:5173/`):** Pro custom request, Free plan restriction, quote creation/acceptance, repeated acceptance (no duplicate order), declined quote rejection, and expired quote rejection all verified; `Rs 5,100` amount due confirmed as expected until `Rs 2,550` advance is verified in Phase 09.
   - See `docs/TESTS.md` Results log.
+
+### Handoff — Phase 09 (2026-12-17)
+
+- **Date, phase, environment:** 2026-12-17, Phase 09 (`phases/09-payments.md`), uncommitted workspace, Local Windows + Local D1 (`bakeflow-demo`, no remote resources modified).
+- **Implemented in `app/`:**
+  - `migrations/0007_payments.sql` applied locally: `payments` table (`bank`, `jazzcash`, `easypaisa`, `cash`; `pending`, `verified`, `rejected`; `retry_hash` unique; composite FKs to `orders` and `media`).
+  - `shared/payments.ts` & `shared/orders.ts`: Demo transfer instructions, `SubmitPaymentProofSchema`, `ReviewPaymentSchema`, `RecordCashPaymentSchema`, and `computeOrderPaymentState` (`unpaid` / `partial` / `paid`).
+  - `worker/db/payments.ts`, `worker/db/orders.ts`, `worker/index.ts`:
+    - `POST /api/track/proofs` (bearer token + `Idempotency-Key`, private R2 `payment_proof` upload, remaining-balance check).
+    - `GET /api/owner/payments`, `PATCH /api/owner/payments/:id` (atomic conditional verify checking remaining balance, or reject), `POST /api/owner/orders/:id/cash`.
+    - Enforced `verifiedPaid >= advance` before `confirmed`, `verifiedPaid >= total` before `delivered`, and blocked `cancelled` when `verifiedPaid > 0`.
+  - `src/pages/TrackOrderPage.tsx`, `src/pages/OwnerOrdersPage.tsx`, `src/pages/OwnerPaymentsPage.tsx`, `src/lib/api.ts`, `src/components/Layout.tsx`, `src/App.tsx`.
+  - `tests/payments.test.ts` (**T16**, **T17**) and `tests/tracking.test.ts` (updated T12 to record full cash before `delivered`).
+- **Commands & observed outputs:**
+  - `npx.cmd wrangler d1 migrations apply bakeflow-demo --local` → Exit `0` (`0007_payments.sql` applied).
+  - `npm.cmd test` (`vitest run`) → Exit `0` (**10 files, 26/26 tests passed**, including `tests/payments.test.ts` 2/2 for T16 & T17).
+  - `npm.cmd run typecheck` (`tsc -b`) → Exit `0`.
+  - `npm.cmd run lint` (`oxlint`) → Exit `0` (0 warnings, 0 errors across 59 files).
+  - `npm.cmd run build` (`tsc -b && vite build`) → Exit `0`.
+- **Test IDs & evidence:**
+  - `T16` (**Pass**): Automated `tests/payments.test.ts` + manual browser verification (proof uploaded and remained `pending` with no financial effect; Cocoa House owner verified `Rs 2,550`; guest `/track#<token>` showed `Rs 2,550` verified paid, `Rs 2,550` due, and `PARTIAL` status; logged-out receipt access returned `UNAUTHORIZED`, Sara Bakes owner access returned `NOT_FOUND`). *Note: Rejected-proof re-upload and duplicate/over-limit verification were verified in automated tests only, not manually.*
+  - `T17` (**Pass**): Automated `tests/payments.test.ts` + manual browser verification (owner recorded `Rs 2,550` cash; payment became `PAID` with `Rs 0` due; order moved through `CONFIRMED`, `PREPARING`, `READY`, and `DELIVERED`). *Note: Unpaid delivery blocking, extra cash blocking, and cancellation after verified payment were verified in automated/server checks only, not manually.*
+  - See `docs/TESTS.md` Results log.
+- **Blockers & next exact task:**
+  - **Blockers:** None.
+  - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify T16 & T17 in browser (`/track#<token>`, `/dashboard/payments`, `/dashboard/orders`), commits Phase 09 when ready, then starts Phase 10 (`phases/10-reports.md`).
 - **Blockers & next exact task:**
   - **Blockers:** None.
   - **Next exact task:** User runs `npm.cmd run dev` in `app/` to visually verify `/store/cocoa-house/custom`, `/dashboard/requests`, and `/request#<token>`, commits Phase 08 when ready, then starts Phase 09 (`phases/09-payments.md`).

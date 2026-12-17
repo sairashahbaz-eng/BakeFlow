@@ -10,6 +10,7 @@ import {
   ApiRequestError,
   fetchOwnerOrderDetail,
   fetchOwnerOrders,
+  recordOrderCashPayment,
   updateOwnerOrderStatus,
 } from "../lib/api.ts";
 
@@ -26,6 +27,7 @@ export function OwnerOrdersPage() {
   const [dateFilter, setDateFilter] = useState("");
   const [selectedOrder, setSelectedOrder] = useState<OwnerOrderDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [cashAmount, setCashAmount] = useState("");
   const [mutating, setMutating] = useState(false);
   const [feedback, setFeedback] = useState<{
     kind: "success" | "error";
@@ -89,6 +91,7 @@ export function OwnerOrdersPage() {
     try {
       const detail = await fetchOwnerOrderDetail(orderId);
       setSelectedOrder(detail);
+      setCashAmount(detail.amountDue > 0 ? String(detail.amountDue) : "");
     } catch (err) {
       setFeedback({
         kind: "error",
@@ -96,6 +99,33 @@ export function OwnerOrdersPage() {
       });
     } finally {
       setDetailLoading(false);
+    }
+  }
+
+  async function handleRecordCash(orderId: string) {
+    const amount = Number(cashAmount);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      setFeedback({ kind: "error", text: "Enter a positive integer cash amount." });
+      return;
+    }
+    setMutating(true);
+    setFeedback(null);
+    try {
+      await recordOrderCashPayment(orderId, amount);
+      const updated = await fetchOwnerOrderDetail(orderId);
+      setSelectedOrder(updated);
+      setCashAmount(updated.amountDue > 0 ? String(updated.amountDue) : "");
+      setFeedback({
+        kind: "success",
+        text: `Recorded PKR ${amount} cash payment.`,
+      });
+    } catch (err) {
+      setFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not record cash payment.",
+      });
+    } finally {
+      setMutating(false);
     }
   }
 
@@ -299,6 +329,44 @@ export function OwnerOrdersPage() {
                     <strong>Total:</strong> {formatPkr(selectedOrder.total)} (Delivery{" "}
                     {formatPkr(selectedOrder.deliveryFee)})
                   </p>
+                  <p style={{ margin: 0 }}>
+                    <strong>Payment:</strong>{" "}
+                    <span className="bf-badge">
+                      {selectedOrder.paymentStatus.toUpperCase()}
+                    </span>{" "}
+                    &bull; Paid {formatPkr(selectedOrder.verifiedPaid)} &bull; Due{" "}
+                    {formatPkr(selectedOrder.amountDue)}
+                  </p>
+
+                  {selectedOrder.amountDue > 0 &&
+                    selectedOrder.status !== "rejected" &&
+                    selectedOrder.status !== "cancelled" && (
+                      <div style={{ display: "flex", gap: "8px", alignItems: "end", flexWrap: "wrap" }}>
+                        <div className="bf-field">
+                          <label htmlFor="cash-amount" className="bf-label">
+                            Record cash (PKR)
+                          </label>
+                          <input
+                            id="cash-amount"
+                            type="number"
+                            min="1"
+                            className="bf-input"
+                            style={{ maxWidth: "140px" }}
+                            value={cashAmount}
+                            disabled={mutating}
+                            onChange={(e) => setCashAmount(e.target.value)}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="bf-btn bf-btn-secondary"
+                          disabled={mutating}
+                          onClick={() => void handleRecordCash(selectedOrder.id)}
+                        >
+                          Record cash
+                        </button>
+                      </div>
+                    )}
 
                   <div>
                     <strong>Items snapshot</strong>

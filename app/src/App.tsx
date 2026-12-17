@@ -11,6 +11,7 @@ import { HomePage } from "./pages/HomePage.tsx";
 import { LoginPage } from "./pages/LoginPage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { OwnerOrdersPage } from "./pages/OwnerOrdersPage.tsx";
+import { OwnerPaymentsPage } from "./pages/OwnerPaymentsPage.tsx";
 import { OwnerRequestsPage } from "./pages/OwnerRequestsPage.tsx";
 import { ProductDetailPage } from "./pages/ProductDetailPage.tsx";
 import { RegisterPage } from "./pages/RegisterPage.tsx";
@@ -32,6 +33,7 @@ export function App() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/dashboard/catalog" element={<CatalogPage />} />
             <Route path="/dashboard/orders" element={<OwnerOrdersPage />} />
+            <Route path="/dashboard/payments" element={<OwnerPaymentsPage />} />
             <Route path="/dashboard/requests" element={<OwnerRequestsPage />} />
             <Route path="/setup" element={<SetupPage />} />
             <Route path="/admin" element={<AdminPage />} />

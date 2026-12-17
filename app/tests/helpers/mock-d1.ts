@@ -34,12 +34,14 @@ export function createTestD1(): { db: D1Database; sqlite: DatabaseSync } {
   const catalogSql = readFileSync(resolve(migrationsDir, "0004_catalog_media.sql"), "utf8");
   const ordersSql = readFileSync(resolve(migrationsDir, "0005_orders.sql"), "utf8");
   const quotesSql = readFileSync(resolve(migrationsDir, "0006_quotes.sql"), "utf8");
+  const paymentsSql = readFileSync(resolve(migrationsDir, "0007_payments.sql"), "utf8");
   sqlite.exec(authSql);
   sqlite.exec(adminsSql);
   sqlite.exec(bakeriesSql);
   sqlite.exec(catalogSql);
   sqlite.exec(ordersSql);
   sqlite.exec(quotesSql);
+  sqlite.exec(paymentsSql);
 
   function createStatement(sqlText: string, boundParams: unknown[] = []): D1PreparedStatement {
     const runAll = () => {
