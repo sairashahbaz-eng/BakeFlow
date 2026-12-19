@@ -18,6 +18,7 @@ import { ProductDetailPage } from "./pages/ProductDetailPage.tsx";
 import { RegisterPage } from "./pages/RegisterPage.tsx";
 import { RequestTrackPage } from "./pages/RequestTrackPage.tsx";
 import { SetupPage } from "./pages/SetupPage.tsx";
+import { DemoCheckoutPage } from "./pages/DemoCheckoutPage.tsx";
 import { StorefrontPage } from "./pages/StorefrontPage.tsx";
 import { TrackOrderPage } from "./pages/TrackOrderPage.tsx";
 
@@ -38,6 +39,7 @@ export function App() {
             <Route path="/dashboard/reports" element={<OwnerReportsPage />} />
             <Route path="/dashboard/requests" element={<OwnerRequestsPage />} />
             <Route path="/setup" element={<SetupPage />} />
+            <Route path="/checkout/demo" element={<DemoCheckoutPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/store/:slug" element={<StorefrontPage />} />
             <Route path="/store/:slug/products/:id" element={<ProductDetailPage />} />

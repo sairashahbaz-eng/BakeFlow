@@ -116,14 +116,21 @@ export function ProductDetailPage() {
         </Link>
       </div>
 
-      <article className="bf-card bf-grid bf-grid-2">
+      <article className="bf-card bf-product-detail-layout">
         <div>
           {product.imageUrl ? (
             <img
               src={product.imageUrl}
               alt={product.name}
-              className="bf-media-preview"
-              style={{ maxHeight: "360px" }}
+              className="bf-product-detail-img"
+style={{
+  width: "100%",
+ height: "340px",
+maxHeight: "340px",
+  objectFit: "contain",
+  display: "block",
+  borderRadius: "16px",
+}}
             />
           ) : (
             <div
@@ -216,6 +223,25 @@ export function ProductDetailPage() {
             Add to cart &mdash; {formatPkr(activeVariant.price * quantity)}
           </button>
         </div>
+        <div className="bf-product-detail-extra">
+  <h3>Freshly Made for You</h3>
+  <p>Every cake is prepared fresh with care and quality ingredients.</p>
+
+  <div className="bf-product-perk">
+    <strong>🚚 Fresh Delivery</strong>
+    <span>Carefully packed for safe delivery.</span>
+  </div>
+
+  <div className="bf-product-perk">
+    <strong>🎂 Made with Love</strong>
+    <span>Freshly prepared by your bakery.</span>
+  </div>
+
+  <div className="bf-product-perk">
+    <strong>🔒 Secure Ordering</strong>
+    <span>Order directly from this bakery.</span>
+  </div>
+</div>
       </article>
     </StorefrontLayout>
   );

@@ -104,7 +104,6 @@ export function DemosPage() {
                 <h2 className="bf-store-heading" style={{ margin: 0, fontSize: "1.375rem" }}>
                   {shop.name}
                 </h2>
-                <span className="bf-badge">{shop.plan.toUpperCase()}</span>
               </div>
               <p style={{ margin: 0 }}>
                 <strong>City:</strong> {shop.city} &bull;{" "}

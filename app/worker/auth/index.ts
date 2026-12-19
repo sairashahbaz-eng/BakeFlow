@@ -8,6 +8,9 @@ export interface WorkerBindings {
   BETTER_AUTH_URL: string;
   BETTER_AUTH_SECRET: string;
   TRACKING_SECRET?: string;
+  PAYFAST_MERCHANT_ID?: string;
+  PAYFAST_SECURED_KEY?: string;
+  PAYFAST_SANDBOX?: string;
   ENVIRONMENT?: string;
 }
 

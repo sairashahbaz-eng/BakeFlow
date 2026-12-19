@@ -79,6 +79,19 @@ import {
 } from "./db/payments.ts";
 import { getOwnerReports } from "./db/reports.ts";
 import {
+  adminApproveSubscriptionPayment,
+  adminRejectSubscriptionPayment,
+  attachSubscriptionProof,
+  cancelOwnerSubscription,
+  createDemoSubscriptionPayment,
+  createSubscriptionPayment,
+  getSubscriptionPaymentProofKey,
+  handleSubscriptionRenewalWebhook,
+  listAllSubscriptionPaymentsForAdmin,
+  listBakerySubscriptionPayments,
+  recordPayfastWebhookResult,
+} from "./db/subscriptions.ts";
+import {
   createCustomRequest,
   decidePrivateRequest,
   getPrivateRequestDetail,
@@ -194,6 +207,40 @@ export function createApp() {
     const bakery = await createPendingBakery(c.env.DB, actor.user.id, input);
     c.header("Cache-Control", "no-store");
     return c.json({ data: bakery }, 201);
+  });
+
+  app.use("/api/owner/*", requireAuth, async (c, next) => {
+    const path = c.req.path;
+    if (
+      path === "/api/owner/dashboard" ||
+      path.startsWith("/api/owner/subscription/")
+    ) {
+      await next();
+      return;
+    }
+    const actor = c.get("actor");
+    if (!actor) {
+      await next();
+      return;
+    }
+    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    if (bakery && bakery.status !== "approved") {
+      if (path === "/api/owner/store" && bakery.status === "rejected" && c.req.method === "PATCH") {
+        await next();
+        return;
+      }
+      return c.json(
+        {
+          ok: false,
+          error: {
+            code: "BAKERY_NOT_APPROVED",
+            message: "Your bakery is awaiting admin approval before management access is unlocked.",
+          },
+        },
+        403
+      );
+    }
+    await next();
   });
 
   app.get("/api/owner/dashboard", requireAuth, async (c) => {
@@ -757,7 +804,29 @@ export function createApp() {
   app.patch("/api/admin/bakeries/:id", requireAdmin, async (c) => {
     const bakeryId = c.req.param("id");
     const input = await parseBody(c, AdminUpdateBakerySchema);
-    const updated = await updateBakeryByAdmin(c.env.DB, bakeryId, input);
+    let effectiveInput = input;
+    if (input.action === "approve" && !input.plan) {
+      const paid = await c.env.DB
+        .prepare(
+          `SELECT id, plan FROM subscription_payments
+           WHERE bakery_id = ? AND status = 'successful'
+           ORDER BY created_at DESC LIMIT 1`
+        )
+        .bind(bakeryId)
+        .first<{ id: string; plan: "pro" | "premium" }>();
+      if (paid) {
+        effectiveInput = { ...input, plan: paid.plan };
+        await c.env.DB
+          .prepare(
+            `UPDATE subscription_payments
+             SET admin_status = 'approved', reviewed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ? AND admin_status = 'pending'`
+          )
+          .bind(paid.id)
+          .run();
+      }
+    }
+    const updated = await updateBakeryByAdmin(c.env.DB, bakeryId, effectiveInput);
     c.header("Cache-Control", "no-store");
     if (!updated) {
       return c.json(
@@ -878,6 +947,303 @@ export function createApp() {
     );
     c.header("Cache-Control", "no-store");
     return c.json({ data: result }, replayed ? 200 : 201);
+  });
+
+  app.get("/api/owner/subscription/payments", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    if (!bakery) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Bakery not found." } }, 404);
+    }
+    const payments = await listBakerySubscriptionPayments(c.env.DB, bakery.id);
+    return c.json({ ok: true, data: { payments } });
+  });
+
+  app.post("/api/owner/subscription/proof", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    if (!bakery) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Bakery not found." } }, 404);
+    }
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!(file instanceof File)) {
+      return c.json({ ok: false, error: { code: "MISSING_FILE", message: "Upload a receipt image or PDF." } }, 400);
+    }
+    if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(file.type)) {
+      return c.json({ ok: false, error: { code: "INVALID_TYPE", message: "Only JPEG, PNG, WebP, or PDF receipts are allowed." } }, 422);
+    }
+    if (file.size <= 0 || file.size > 3 * 1024 * 1024) {
+      return c.json({ ok: false, error: { code: "FILE_TOO_LARGE", message: "Receipt must be 3 MiB or smaller." } }, 413);
+    }
+    const key = `subscription-proofs/${bakery.id}/${crypto.randomUUID()}`;
+    await c.env.MEDIA.put(key, await file.arrayBuffer(), {
+      httpMetadata: { contentType: file.type },
+    });
+    const attached = await attachSubscriptionProof(c.env.DB, { bakeryId: bakery.id, proofKey: key });
+    if (!attached) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "No subscription payment record found." } }, 404);
+    }
+    return c.json({ ok: true, data: { proofMediaId: key } }, 201);
+  });
+
+  app.get("/api/admin/subscription-payments/:id/proof", requireAdmin, async (c) => {
+    const paymentId = c.req.param("id");
+    const key = await getSubscriptionPaymentProofKey(c.env.DB, paymentId);
+    if (!key) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Payment proof not found." } }, 404);
+    }
+    const obj = await c.env.MEDIA.get(key);
+    if (!obj) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Stored receipt not found." } }, 404);
+    }
+    const headers = new Headers();
+    if (obj.httpMetadata?.contentType) {
+      headers.set("Content-Type", obj.httpMetadata.contentType);
+    }
+    headers.set("Cache-Control", "private, no-store");
+    return new Response(obj.body, { status: 200, headers });
+  });
+
+  app.post("/api/owner/subscription/cancel", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    if (!bakery) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Bakery not found." } }, 404);
+    }
+    await cancelOwnerSubscription(c.env.DB, bakery.id);
+    return c.json({ ok: true, data: { subscriptionStatus: "cancelled" } });
+  });
+
+  app.post("/api/owner/subscription/demo-checkout", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    if (!bakery) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Bakery not found." } }, 404);
+    }
+    const body = await c.req
+      .json<{ plan?: string; outcome?: string }>()
+      .catch(() => ({ plan: undefined, outcome: undefined }));
+    const plan = body.plan === "pro" || body.plan === "premium" ? body.plan : null;
+    if (!plan) {
+      return c.json({ ok: false, error: { code: "INVALID_PLAN", message: "Select pro or premium." } }, 400);
+    }
+    const status = body.outcome === "failed" ? "failed" : "successful";
+    const amount = plan === "pro" ? 1500 : 3500;
+    const id = crypto.randomUUID();
+    const basketId = `BF-DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const transactionId = `DEMO-TXN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    await createDemoSubscriptionPayment(c.env.DB, {
+      id,
+      bakeryId: bakery.id,
+      plan,
+      amount,
+      basketId,
+      transactionId,
+      status,
+    });
+    return c.json({
+      ok: true,
+      data: {
+        paymentId: id,
+        basketId,
+        transactionId,
+        plan,
+        amount,
+        currency: "PKR",
+        status,
+        gateway: "demo",
+      },
+    });
+  });
+
+  app.post("/api/owner/subscription/checkout", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    if (!bakery) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Bakery not found." } }, 404);
+    }
+    const merchantId = c.env.PAYFAST_MERCHANT_ID;
+    const securedKey = c.env.PAYFAST_SECURED_KEY;
+    if (!merchantId || !securedKey) {
+      return c.json(
+        {
+          ok: false,
+          error: {
+            code: "GATEWAY_NOT_CONFIGURED",
+            message: "PayFast Pakistan credentials (PAYFAST_MERCHANT_ID, PAYFAST_SECURED_KEY) are not configured.",
+          },
+        },
+        503
+      );
+    }
+    const body = await c.req.json<{ plan?: string }>().catch(() => ({ plan: undefined }));
+    const plan = body.plan === "pro" || body.plan === "premium" ? body.plan : null;
+    if (!plan) {
+      return c.json({ ok: false, error: { code: "INVALID_PLAN", message: "Select pro or premium." } }, 400);
+    }
+    const amount = plan === "pro" ? 1500 : 3500;
+    const id = crypto.randomUUID();
+    const basketId = `BF-SUB-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    await createSubscriptionPayment(c.env.DB, {
+      id,
+      bakeryId: bakery.id,
+      plan,
+      amount,
+      basketId,
+    });
+    const isSandbox = c.env.PAYFAST_SANDBOX !== "false";
+    const gatewayUrl = isSandbox
+      ? "https://ipguat.apps.net.pk/Ecommerce/api/Transaction/PostTransaction"
+      : "https://ipg1.apps.net.pk/Ecommerce/api/Transaction/PostTransaction";
+    const origin = c.env.BETTER_AUTH_URL.replace(/\/$/, "");
+    const sigBytes = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`${merchantId}|${basketId}|${amount}|PKR|${securedKey}`)
+    );
+    const signature = Array.from(new Uint8Array(sigBytes))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    return c.json({
+      ok: true,
+      data: {
+        paymentId: id,
+        basketId,
+        plan,
+        amount,
+        currency: "PKR",
+        gatewayUrl,
+        merchantId,
+        fields: {
+          MERCHANT_ID: merchantId,
+          MERCHANT_NAME: "BakeFlow",
+          BASKET_ID: basketId,
+          TXNAMT: String(amount),
+          CURRENCY_CODE: "PKR",
+          ORDER_DATE: new Date().toISOString().slice(0, 10),
+          SUCCESS_URL: `${origin}/setup?payment=returned&basket_id=${encodeURIComponent(basketId)}`,
+          FAILURE_URL: `${origin}/setup?payment=failed&basket_id=${encodeURIComponent(basketId)}`,
+          CHECKOUT_URL: `${origin}/api/webhooks/payfast`,
+          PROCCODE: "00",
+          TRAN_TYPE: "ECOMM_PURCHASE",
+          SIGNATURE: signature,
+        },
+      },
+    });
+  });
+
+  app.post("/api/webhooks/subscription-renewal", async (c) => {
+    const secret = c.env.PAYFAST_SECURED_KEY;
+    if (!secret) {
+      return c.json({ ok: false, error: { code: "GATEWAY_NOT_CONFIGURED", message: "Recurring billing credentials not configured." } }, 503);
+    }
+    const sig = c.req.header("x-webhook-secret");
+    if (sig !== secret) {
+      return c.json({ ok: false, error: { code: "INVALID_SIGNATURE", message: "Invalid webhook signature." } }, 403);
+    }
+    const body = await c.req.json<{
+      bakeryId?: string;
+      transactionId?: string;
+      plan?: "pro" | "premium";
+      amount?: number;
+      outcome?: "successful" | "failed";
+    }>().catch(() => null);
+    if (!body?.bakeryId || !body?.transactionId || !body?.plan || !body?.amount || !body?.outcome) {
+      return c.json({ ok: false, error: { code: "INVALID_PAYLOAD", message: "Missing renewal fields." } }, 400);
+    }
+    const result = await handleSubscriptionRenewalWebhook(c.env.DB, {
+      bakeryId: body.bakeryId,
+      transactionId: body.transactionId,
+      plan: body.plan,
+      amount: body.amount,
+      outcome: body.outcome,
+    });
+    if (!result.ok) {
+      return c.json({ ok: false, error: { code: result.code ?? "RENEWAL_REJECTED", message: "Renewal rejected." } }, result.code === "NOT_FOUND" ? 404 : 409);
+    }
+    return c.json({ ok: true, data: { alreadyProcessed: Boolean(result.alreadyProcessed) } });
+  });
+
+  app.post("/api/webhooks/payfast", async (c) => {
+    const securedKey = c.env.PAYFAST_SECURED_KEY;
+    if (!securedKey) {
+      return c.json({ ok: false, error: { code: "GATEWAY_NOT_CONFIGURED", message: "Gateway not configured." } }, 503);
+    }
+    const payload = await c.req.json<{
+      basket_id?: string;
+      transaction_id?: string;
+      err_code?: string;
+      validation_hash?: string;
+      merchant_id?: string;
+      transaction_amount?: string | number;
+      transaction_currency?: string;
+    }>().catch(() => null);
+    if (!payload?.basket_id || !payload?.transaction_id || !payload?.validation_hash) {
+      return c.json({ ok: false, error: { code: "INVALID_PAYLOAD", message: "Missing PayFast callback fields." } }, 400);
+    }
+    if (payload.merchant_id && c.env.PAYFAST_MERCHANT_ID && payload.merchant_id !== c.env.PAYFAST_MERCHANT_ID) {
+      return c.json({ ok: false, error: { code: "INVALID_MERCHANT", message: "Merchant ID mismatch." } }, 403);
+    }
+    const expectedBytes = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`${payload.basket_id}|${securedKey}|${payload.transaction_id}|${payload.err_code ?? ""}`)
+    );
+    const expectedHash = Array.from(new Uint8Array(expectedBytes))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    if (payload.validation_hash.toLowerCase() !== expectedHash) {
+      return c.json({ ok: false, error: { code: "INVALID_SIGNATURE", message: "Invalid PayFast validation_hash." } }, 403);
+    }
+    const status = payload.err_code === "000" ? "successful" : payload.err_code === "999" ? "cancelled" : "failed";
+    const parsedAmount = payload.transaction_amount !== undefined ? Number(payload.transaction_amount) : undefined;
+    const result = await recordPayfastWebhookResult(c.env.DB, {
+      basketId: payload.basket_id,
+      transactionId: payload.transaction_id,
+      status,
+      amount: parsedAmount,
+      currency: payload.transaction_currency,
+    });
+    if (!result.ok) {
+      const code = result.code ?? "NOT_FOUND";
+      return c.json({ ok: false, error: { code, message: "Subscription payment verification failed." } }, code === "NOT_FOUND" ? 404 : 400);
+    }
+    return c.json({ ok: true, data: { alreadyProcessed: Boolean(result.alreadyProcessed) } });
+  });
+
+  app.get("/api/admin/subscription-payments", requireAdmin, async (c) => {
+    const payments = await listAllSubscriptionPaymentsForAdmin(c.env.DB);
+    return c.json({ ok: true, data: { payments } });
+  });
+
+  app.post("/api/admin/subscription-payments/:id/approve", requireAdmin, async (c) => {
+    const actor = c.get("actor")!;
+    const paymentId = c.req.param("id");
+    const result = await adminApproveSubscriptionPayment(c.env.DB, {
+      paymentId,
+      adminId: actor.user.id,
+    });
+    if (!result.ok) {
+      const statusCode = result.code === "NOT_FOUND" ? 404 : 409;
+      return c.json({ ok: false, error: { code: result.code ?? "APPROVAL_FAILED", message: result.message ?? "Could not approve payment." } }, statusCode);
+    }
+    return c.json({ ok: true, data: { approved: true, alreadyApproved: Boolean(result.alreadyApproved) } });
+  });
+
+  app.post("/api/admin/subscription-payments/:id/reject", requireAdmin, async (c) => {
+    const actor = c.get("actor")!;
+    const paymentId = c.req.param("id");
+    const body = await c.req.json<{ reason?: string }>().catch(() => ({ reason: "" }));
+    const reason = (body.reason ?? "").trim() || "Rejected by administrator.";
+    const result = await adminRejectSubscriptionPayment(c.env.DB, {
+      paymentId,
+      adminId: actor.user.id,
+      reason,
+    });
+    if (!result.ok) {
+      const statusCode = result.code === "NOT_FOUND" ? 404 : 409;
+      return c.json({ ok: false, error: { code: result.code ?? "REJECT_FAILED", message: result.message ?? "Could not reject payment." } }, statusCode);
+    }
+    return c.json({ ok: true, data: { rejected: true } });
   });
 
   app.all("/api/*", (c) => {

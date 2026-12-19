@@ -695,3 +695,110 @@ export async function submitRequestDecision(
   }
   return payload.data;
 }
+
+export interface SubscriptionPaymentItem {
+  id: string;
+  plan: "pro" | "premium";
+  amount: number;
+  currency: string;
+  status: "pending" | "successful" | "failed" | "cancelled" | "refunded";
+  basketId: string;
+  transactionId: string | null;
+  proofMediaId?: string | null;
+  createdAt: string;
+}
+
+export async function fetchSubscriptionPayments(): Promise<SubscriptionPaymentItem[]> {
+  const res = await requestJson<{ payments: SubscriptionPaymentItem[] }>(
+    "/api/owner/subscription/payments"
+  );
+  return res.payments;
+}
+
+export async function initiateSubscriptionCheckout(plan: "pro" | "premium"): Promise<{
+  paymentId: string;
+  basketId: string;
+  plan: "pro" | "premium";
+  amount: number;
+  currency: string;
+  gatewayUrl: string;
+  merchantId: string;
+  fields: Record<string, string>;
+}> {
+  return requestJson("/api/owner/subscription/checkout", {
+    method: "POST",
+    body: { plan },
+  });
+}
+
+export interface AdminSubscriptionPayment extends SubscriptionPaymentItem {
+  bakeryId: string;
+  bakeryName: string;
+  bakerySlug: string;
+  ownerName: string;
+  ownerEmail: string;
+  adminStatus: "pending" | "approved" | "rejected";
+  adminReason: string | null;
+  reviewedAt: string | null;
+  gateway: string;
+}
+
+export async function fetchAdminSubscriptionPayments(): Promise<AdminSubscriptionPayment[]> {
+  const res = await requestJson<{ payments: AdminSubscriptionPayment[] }>(
+    "/api/admin/subscription-payments"
+  );
+  return res.payments;
+}
+
+export async function approveAdminSubscriptionPayment(id: string): Promise<void> {
+  await requestJson(`/api/admin/subscription-payments/${id}/approve`, { method: "POST" });
+}
+
+export async function rejectAdminSubscriptionPayment(id: string, reason: string): Promise<void> {
+  await requestJson(`/api/admin/subscription-payments/${id}/reject`, {
+    method: "POST",
+    body: { reason },
+  });
+}
+
+export async function submitDemoSubscriptionPayment(input: {
+  plan: "pro" | "premium";
+  outcome: "successful" | "failed";
+}): Promise<{
+  paymentId: string;
+  basketId: string;
+  transactionId: string;
+  plan: "pro" | "premium";
+  amount: number;
+  currency: string;
+  status: "successful" | "failed";
+  gateway: "demo";
+}> {
+  return requestJson("/api/owner/subscription/demo-checkout", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export async function cancelSubscription(): Promise<{ subscriptionStatus: string }> {
+  return requestJson("/api/owner/subscription/cancel", { method: "POST" });
+}
+
+export async function uploadSubscriptionProof(file: File): Promise<{ proofMediaId: string }> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/owner/subscription/proof", {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+  const json = (await res.json()) as {
+    ok?: boolean;
+    data?: { proofMediaId: string };
+    error?: { message?: string };
+  };
+  if (!res.ok || !json.data) {
+    throw new Error(json.error?.message || "Could not upload payment receipt.");
+  }
+  return json.data;
+}

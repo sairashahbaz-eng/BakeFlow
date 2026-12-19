@@ -220,7 +220,7 @@ describe("Phase 03 Bakery onboarding, approval, publication, and isolation (T03,
       },
       env
     );
-    expect(changeSlug.status).toBe(409);
+    expect(changeSlug.status).toBe(403);
 
     // Admin approves sara-bakes; publication remains independent (still hidden!)
     const approveSara = await app.request(

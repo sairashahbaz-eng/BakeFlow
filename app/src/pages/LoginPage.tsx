@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { authClient } from "../lib/auth-client.ts";
 import { useAuth } from "../lib/auth-hook.ts";
+import { BakeFlowLogo } from "../components/BakeFlowLogo.tsx";
 
 interface LoginErrors {
   email?: string;
@@ -59,6 +60,9 @@ export function LoginPage() {
   return (
     <section className="bf-form-panel" aria-labelledby="login-heading">
       <div className="bf-card">
+        <div style={{ marginBottom: "14px" }}>
+          <BakeFlowLogo size="md" />
+        </div>
         <p className="bf-eyebrow">Owner &amp; admin sign-in</p>
         <h1
           id="login-heading"

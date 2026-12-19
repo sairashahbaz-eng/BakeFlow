@@ -223,10 +223,12 @@ export function CartCheckoutPage() {
             </span>
           </div>
           <div className="bf-actions">
+            <Link to={confirmation.trackingUrl} className="bf-btn bf-btn-primary">
+              Track Your Order
+            </Link>
             <button
               type="button"
-              className="bf-btn bf-btn-primary"
-              style={{ backgroundColor: "var(--bf-ink)", borderColor: "var(--bf-ink)" }}
+              className="bf-btn bf-btn-secondary"
               onClick={() => void handleCopyTracking()}
             >
               {copied ? "Copied tracking link" : "Copy tracking link"}
@@ -459,9 +461,24 @@ export function CartCheckoutPage() {
                   className="bf-row-between"
                   style={{ padding: "8px 0", borderBottom: "1px solid var(--bf-border)" }}
                 >
-                  <div>
-                    <strong>{item.productName}</strong> ({item.label})
-                    <div className="bf-hint">{formatPkr(item.unitPrice)} each</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <img
+                      src={item.imageUrl || "/images/slide-cake.jpg"}
+                      alt={item.productName}
+                      style={{
+                        width: "48px",
+                        height: "48px",
+                        objectFit: "contain",
+                        borderRadius: "8px",
+                        background: "var(--bf-surface-warm)",
+                        border: "1px solid var(--bf-border)",
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div>
+                      <strong>{item.productName}</strong> ({item.label})
+                      <div className="bf-hint">{formatPkr(item.unitPrice)} each</div>
+                    </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                     <button

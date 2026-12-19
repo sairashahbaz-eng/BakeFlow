@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { PublicStorefrontDetail } from "../../shared/catalog.ts";
+import { BakeFlowLogo } from "./BakeFlowLogo.tsx";
 import { formatPkr } from "../../shared/plans.ts";
 import {
   getCartCount,
@@ -188,6 +189,15 @@ export function StorefrontLayout({
       </header>
 
       {children}
+
+      <footer className="bf-footer" style={{ marginTop: "36px" }}>
+        <div className="bf-container bf-row-between">
+          <Link to="/" style={{ textDecoration: "none" }}>
+            <BakeFlowLogo size="sm" />
+          </Link>
+          <span className="bf-hint">Powered by BakeFlow &bull; Fictional demo store</span>
+        </div>
+      </footer>
     </div>
   );
 }

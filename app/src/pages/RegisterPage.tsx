@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { authClient } from "../lib/auth-client.ts";
 import { useAuth } from "../lib/auth-hook.ts";
+import { BakeFlowLogo } from "../components/BakeFlowLogo.tsx";
 
 interface RegisterErrors {
   name?: string;
@@ -67,6 +68,9 @@ export function RegisterPage() {
   return (
     <section className="bf-form-panel" aria-labelledby="register-heading">
       <div className="bf-card">
+        <div style={{ marginBottom: "14px" }}>
+          <BakeFlowLogo size="md" />
+        </div>
         <p className="bf-eyebrow">Bakery owner signup</p>
         <h1
           id="register-heading"

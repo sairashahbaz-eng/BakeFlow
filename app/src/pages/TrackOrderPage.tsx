@@ -137,6 +137,77 @@ export function TrackOrderPage() {
           Track your order
         </h1>
 
+        <form
+          className="bf-actions"
+          style={{ alignItems: "center" }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const input = (e.currentTarget.elements.namedItem("trackInput") as HTMLInputElement).value.trim();
+            if (!input) return;
+            const hashPart = input.includes("#") ? input.split("#")[1] : input;
+            if (hashPart) {
+              window.location.hash = hashPart;
+              window.dispatchEvent(new HashChangeEvent("hashchange"));
+            }
+          }}
+        >
+          <input
+            name="trackInput"
+            type="text"
+            className="bf-input"
+            aria-label="Paste private tracking link or token"
+            placeholder="Paste private tracking link or token..."
+            style={{ flex: "1 1 240px" }}
+          />
+          <button type="submit" className="bf-btn bf-btn-primary">
+            Track
+          </button>
+          <button
+            type="button"
+            className="bf-btn bf-btn-secondary"
+            onClick={() =>
+              setState({
+                status: "ready",
+                data: {
+                  reference: "DEMO-BF-1024",
+                  bakeryName: "Cocoa House (DEMO)",
+                  bakerySlug: "cocoa-house",
+                  bakeryPhone: "",
+                  status: "preparing",
+                  mode: "delivery",
+                  areaName: "Central",
+                  serviceDate: "Demo Tomorrow",
+                  slot: "16-19",
+                  method: "cod",
+                  deliveryFee: 250,
+                  total: 3050,
+                  advance: 0,
+                  verifiedPaid: 0,
+                  amountDue: 3050,
+                  paymentStatus: "unpaid",
+                  items: [
+                    {
+                      id: "demo-item-1",
+                      variantId: null,
+                      label: "2 lb Fudge Cake (DEMO)",
+                      unitPrice: 2800,
+                      qty: 1,
+                    },
+                  ],
+                  events: [
+                    { id: "demo-ev-1", status: "pending", actor: "customer (DEMO)", occurredAt: "2026-12-19T10:00:00Z" },
+                    { id: "demo-ev-2", status: "confirmed", actor: "owner (DEMO)", occurredAt: "2026-12-19T10:15:00Z" },
+                    { id: "demo-ev-3", status: "preparing", actor: "owner (DEMO)", occurredAt: "2026-12-19T11:00:00Z" },
+                  ],
+                  payments: [],
+                },
+              })
+            }
+          >
+            View Demo Tracking
+          </button>
+        </form>
+
         {state.status === "missing" && (
           <div className="bf-status bf-status-warn" role="alert">
             <span>

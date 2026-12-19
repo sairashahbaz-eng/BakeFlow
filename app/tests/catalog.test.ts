@@ -130,6 +130,8 @@ describe("Phase 04 Catalog limits (T05) and R2 Media security (T06)", () => {
       env
     );
 
+    sqlite.prepare(`UPDATE bakeries SET status = 'approved' WHERE slug IN ('sara-bakes', 'cocoa-house')`).run();
+
     // Create one category for Sara
     const catRes = await app.request(
       "/api/owner/categories",

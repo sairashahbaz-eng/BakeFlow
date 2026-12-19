@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   CreateBakerySchema,
   UpdateOwnerStoreSchema,
@@ -10,8 +10,12 @@ import {
   ApiRequestError,
   createBakery,
   fetchOwnerStore,
+  fetchSubscriptionPayments,
   updateOwnerStore,
+  uploadSubscriptionProof,
+  type SubscriptionPaymentItem,
 } from "../lib/api.ts";
+import { formatPkr } from "../../shared/plans.ts";
 import { useAuth } from "../lib/auth-hook.ts";
 
 type LoadState =
@@ -51,6 +55,13 @@ export function SetupPage() {
     text: string;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<"pro" | "premium">("pro");
+  const [subPayments, setSubPayments] = useState<SubscriptionPaymentItem[]>([]);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    void fetchSubscriptionPayments().then(setSubPayments).catch(() => {});
+  }, []);
 
   function hydrateForm(bakery: OwnerBakeryRecord | null) {
     if (!bakery) return;
@@ -294,6 +305,88 @@ export function SetupPage() {
                     browsing until approved and explicitly published.
                   </span>
                 )}
+              </div>
+              {bakery.status === "pending" && (
+                <div style={{ marginTop: "14px", paddingTop: "14px", borderTop: "1px solid var(--bf-border)" }}>
+                  {subPayments.some((p) => p.status === "successful") ? (
+                    <>
+                    <div className="bf-status bf-status-ok" role="status">
+                      <span>
+                        <strong>Payment Received &ndash; Awaiting Admin Approval.</strong> Your subscription payment is verified and under admin review.
+                      </span>
+                    </div>
+                    <div style={{ marginTop: "10px" }}>
+                      <label htmlFor="sub-proof-file" className="bf-label">
+                        Upload Payment Receipt (JPEG, PNG, WebP, or PDF)
+                      </label>
+                      <input
+                        id="sub-proof-file"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          try {
+                            await uploadSubscriptionProof(file);
+                            const next = await fetchSubscriptionPayments();
+                            setSubPayments(next);
+                            setServerMessage({ kind: "success", text: "Payment receipt uploaded for admin review." });
+                          } catch (err) {
+                            setServerMessage({
+                              kind: "error",
+                              text: err instanceof Error ? err.message : "Could not upload receipt.",
+                            });
+                          }
+                        }}
+                      />
+                    </div>
+                    </>
+                  ) : (
+                    <>
+                      <h3 style={{ margin: "0 0 8px", fontSize: "1.1rem" }}>
+                        Step 2: Select Subscription Plan &amp; Pay with PayFast
+                      </h3>
+                      <div className="bf-grid bf-grid-2" style={{ marginBottom: "12px" }}>
+                        <button
+                          type="button"
+                          className={`bf-card ${selectedPlan === "pro" ? "bf-status-ok" : ""}`}
+                          style={{ textAlign: "left", cursor: "pointer", border: selectedPlan === "pro" ? "2px solid var(--bf-primary)" : undefined }}
+                          onClick={() => setSelectedPlan("pro")}
+                        >
+                          <strong>Pro Plan</strong>
+                          <div>PKR 1,500 / month</div>
+                          <div className="bf-hint">Custom cake quotes &amp; expanded catalog</div>
+                        </button>
+                        <button
+                          type="button"
+                          className={`bf-card ${selectedPlan === "premium" ? "bf-status-ok" : ""}`}
+                          style={{ textAlign: "left", cursor: "pointer", border: selectedPlan === "premium" ? "2px solid var(--bf-primary)" : undefined }}
+                          onClick={() => setSelectedPlan("premium")}
+                        >
+                          <strong>Premium Plan</strong>
+                          <div>PKR 3,500 / month</div>
+                          <div className="bf-hint">Full analytics, gallery &amp; custom quotes</div>
+                        </button>
+                      </div>
+                      <p className="bf-hint" style={{ margin: "0 0 10px" }}>
+                        <strong>Payment Summary:</strong> {bakery.name} &bull; {selectedPlan.toUpperCase()} &bull;{" "}
+                        {formatPkr(selectedPlan === "pro" ? 1500 : 3500)} / month
+                      </p>
+                      <button
+                        type="button"
+                        className="bf-btn bf-btn-primary"
+                        onClick={() =>
+                          navigate(
+                            `/checkout/demo?plan=${encodeURIComponent(selectedPlan)}&bakery=${encodeURIComponent(bakery.name)}`
+                          )
+                        }
+                      >
+                        Proceed to Secure Checkout ({selectedPlan === "pro" ? "PKR 1,500" : "PKR 3,500"})
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
                 {bakery.status === "approved" && (
                   <span>
                     Approved! Publication is independent: use the button below to make{" "}
@@ -315,7 +408,6 @@ export function SetupPage() {
                     until an administrator reinstates it.
                   </span>
                 )}
-              </div>
 
               <div className="bf-actions">
                 <button
@@ -345,7 +437,8 @@ export function SetupPage() {
             </article>
           )}
 
-          <article className="bf-card">
+          {(!bakery || bakery.status === "approved" || bakery.status === "rejected") && (
+            <article className="bf-card">
             <h2 style={{ margin: 0, fontSize: "1.25rem" }}>
               {bakery ? "Bakery profile" : "Create your bakery application"}
             </h2>
@@ -560,6 +653,7 @@ export function SetupPage() {
               </div>
             </form>
           </article>
+          )}
         </div>
       )}
     </section>

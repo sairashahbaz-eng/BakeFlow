@@ -14,6 +14,51 @@ type StoresState =
   | { status: "ready"; stores: PublicBakerySummary[] }
   | { status: "error"; message: string };
 
+const HERO_SLIDES = [
+  {
+    eyebrow: "Handcrafted Celebrations",
+    title: "Signature Cakes & Berry Frosting.",
+    subtitle:
+      "Order directly from independent bakeries with zero marketplace commission and live PKR tracking.",
+    image: "/images/slide-cake.jpg",
+    alt: "Beautifully decorated chocolate celebration cake",
+    badge: "Zero Commission",
+    ctaLabel: "Shop Bakeries",
+    ctaTo: "/demos",
+  },
+  {
+    eyebrow: "Morning Pastries",
+    title: "Freshly Baked Croissants & Pastries.",
+    subtitle:
+      "Flaky, buttery morning pastries and warm studio bakes prepared fresh every day.",
+    image: "/images/slide-pastries.jpg",
+    alt: "Freshly baked golden croissants and pastries",
+    badge: "Freshly Baked",
+    ctaLabel: "Explore Stores",
+    ctaTo: "/demos",
+  },
+  {
+    eyebrow: "Artisan Treats",
+    title: "Glazed Donuts & Assorted Desserts.",
+    subtitle:
+      "Launch your own bakery storefront with custom cake quotes and private order tracking.",
+    image: "/images/slide-donuts.jpg",
+    alt: "Assorted glazed donuts with sprinkles",
+    badge: "Live Tracking",
+    ctaLabel: "Create My Bakery",
+    ctaTo: "/register",
+  },
+];
+
+const PHOTO_CATEGORIES = [
+  { name: "Donuts", image: "/images/donuts-hero.jpg", desc: "Glazed, filled & sprinkle classics" },
+  { name: "Signature Cakes", image: "/images/cakes-hero.jpg", desc: "Fudge, Oreo & celebration tiers" },
+  { name: "Cupcakes", image: "/images/cupcakes-hero.jpg", desc: "Swirled buttercream & party boxes" },
+  { name: "Croissants", image: "/images/croissants-cat.jpg", desc: "Flaky, buttery morning pastries" },
+  { name: "Cookies & Brownies", image: "/images/cookies-cat.jpg", desc: "Chunky chocolate chip & fudge" },
+  { name: "Gift Boxes", image: "/images/giftbox-cat.jpg", desc: "Curated bakery assortments" },
+];
+
 const NAVIGATION_SPACES = [
   {
     space: "Platform & Onboarding",
@@ -38,6 +83,16 @@ const NAVIGATION_SPACES = [
 export function HomePage() {
   const [health, setHealth] = useState<HealthState>({ status: "loading" });
   const [storesState, setStoresState] = useState<StoresState>({ status: "loading" });
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(false);
+
+  useEffect(() => {
+    if (carouselPaused) return;
+    const timer = window.setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [carouselPaused]);
 
   const refreshHealth = useCallback(async () => {
     setHealth({ status: "loading" });
@@ -85,24 +140,83 @@ export function HomePage() {
 
   return (
     <>
-      <section className="bf-hero" aria-labelledby="hero-heading">
-        <div>
-          <p className="bf-eyebrow">Multi-tenant bakery prototype</p>
-          <h1 id="hero-heading" className="bf-h1">
-            Launch your own bakery storefront, custom cake quotes, and order tracking.
+      <section
+        className="bf-slideshow"
+        aria-label="Featured promotions"
+        onMouseEnter={() => setCarouselPaused(true)}
+        onMouseLeave={() => setCarouselPaused(false)}
+      >
+        <button
+          type="button"
+          className="bf-slide-arrow prev"
+          aria-label="Previous slide"
+          onClick={() =>
+            setSlideIndex((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)
+          }
+        >
+          &lsaquo;
+        </button>
+
+        <img
+          src={HERO_SLIDES[slideIndex].image}
+          alt={HERO_SLIDES[slideIndex].alt}
+          className="bf-slide-bg"
+        />
+        <div className="bf-slide-scrim" aria-hidden="true" />
+
+        <div className="bf-slide-content">
+          <p className="bf-eyebrow" style={{ color: "#FCE4E8", margin: "0 0 8px", fontStyle: "italic" }}>
+            {HERO_SLIDES[slideIndex].eyebrow} &bull; {HERO_SLIDES[slideIndex].badge}
+          </p>
+          <h1 id="hero-heading" className="bf-h1" style={{ color: "#FFFFFF", marginTop: 0 }}>
+            {HERO_SLIDES[slideIndex].title}
           </h1>
-          <p className="bf-lead">
-            BakeFlow gives independent home and studio bakeries one clean link per shop
-            without marketplace commissions, separate subdomains, or manual spreadsheet chaos.
+          <p className="bf-lead" style={{ color: "#FFF8F1" }}>
+            {HERO_SLIDES[slideIndex].subtitle}
           </p>
           <div className="bf-actions">
-            <Link to="/register" className="bf-btn bf-btn-primary">
+            <Link to={HERO_SLIDES[slideIndex].ctaTo} className="bf-btn bf-btn-primary">
+              {HERO_SLIDES[slideIndex].ctaLabel}
+            </Link>
+            <Link to="/register" className="bf-btn bf-btn-secondary">
               Create my bakery
             </Link>
-            <Link to="/demos" className="bf-btn bf-btn-secondary">
-              Explore demo bakeries
-            </Link>
           </div>
+        </div>
+
+        <button
+          type="button"
+          className="bf-slide-arrow next"
+          aria-label="Next slide"
+          onClick={() => setSlideIndex((prev) => (prev + 1) % HERO_SLIDES.length)}
+        >
+          &rsaquo;
+        </button>
+
+        <div className="bf-slide-dots" role="tablist" aria-label="Slideshow pagination">
+          {HERO_SLIDES.map((slide, idx) => (
+            <button
+              key={slide.eyebrow}
+              type="button"
+              role="tab"
+              aria-selected={idx === slideIndex}
+              aria-label={`Go to slide ${idx + 1}`}
+              className={`bf-slide-dot${idx === slideIndex ? " is-active" : ""}`}
+              onClick={() => setSlideIndex(idx)}
+            />
+          ))}
+        </div>
+      </section>
+
+      <section className="bf-hero" style={{ marginTop: "24px" }} aria-labelledby="worker-status-heading">
+        <div>
+          <p className="bf-eyebrow">Platform status</p>
+          <h2 className="bf-h2" style={{ marginTop: 0 }}>
+            Live Cloudflare Worker &amp; D1 Storefronts
+          </h2>
+          <p className="bf-hint">
+            Every published bakery runs on isolated tenant data with instant PKR checkout and private fragment tracking.
+          </p>
         </div>
 
         <aside className="bf-card" aria-labelledby="worker-status-heading">
@@ -157,6 +271,124 @@ export function HomePage() {
             </div>
           )}
         </aside>
+      </section>
+
+      <section className="bf-promo-strip bf-fade-up" aria-label="BakeFlow highlights">
+        <span>🍩 Freshly Baked Daily &bull; Zero Marketplace Commission</span>
+        <span>🎂 Instant PKR Checkout &bull; Custom Cake Quotes &bull; Live Order Tracking</span>
+      </section>
+
+      <nav
+        aria-label="Product categories"
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "10px",
+          justifyContent: "center",
+          margin: "20px 0 8px",
+        }}
+      >
+        {PHOTO_CATEGORIES.map((cat) => (
+          <a
+            key={cat.name}
+            href="#categories-heading"
+            className="bf-btn bf-btn-secondary"
+            style={{ padding: "8px 16px", fontSize: "0.9rem" }}
+          >
+            {cat.name}
+          </a>
+        ))}
+      </nav>
+
+      <section aria-labelledby="categories-heading" className="bf-fade-up">
+        <h2 id="categories-heading" className="bf-h2" style={{ marginBottom: "10px" }}>
+          Popular Bakery Categories
+        </h2>
+        <div className="bf-cat-grid">
+          {PHOTO_CATEGORIES.map((cat) => (
+            <div key={cat.name} className="bf-cat-card" style={{ padding: 0, overflow: "hidden" }}>
+              <img
+                src={cat.image}
+                alt={cat.name}
+                loading="lazy"
+                style={{ width: "100%", height: "160px", objectFit: "cover", display: "block" }}
+              />
+              <div style={{ padding: "16px" }}>
+                <h3 style={{ margin: "0 0 6px" }}>{cat.name}</h3>
+                <p className="bf-hint" style={{ margin: 0 }}>{cat.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="bf-combo-banner" aria-label="Custom cake & combo offers">
+        <div>
+          <p className="bf-eyebrow" style={{ color: "#FFE8D6", margin: "0 0 4px" }}>
+            Special Offers &amp; Custom Cakes
+          </p>
+          <h2 style={{ color: "#FFFFFF", margin: "0 0 6px", fontSize: "1.5rem" }}>
+            Planning a Birthday or Wedding Cake?
+          </h2>
+          <p style={{ margin: 0, color: "#FFE8D6", maxWidth: "560px" }}>
+            Request a custom cake quote directly from Pro &amp; Premium bakeries, pay your advance deposit, and track every step.
+          </p>
+        </div>
+        <Link to="/demos" className="bf-btn bf-btn-primary">
+          Browse bakeries
+        </Link>
+      </section>
+
+      <section aria-labelledby="gifting-heading" style={{ marginBottom: "28px" }}>
+        <h2 id="gifting-heading" className="bf-h2" style={{ marginBottom: "6px" }}>
+          Gifting Collection &amp; Occasions
+        </h2>
+        <p className="bf-hint" style={{ marginBottom: "14px" }}>
+          Curated Gift Hampers, Chocolate Boxes, Brownie Boxes, Cookie Gift Boxes, Dessert Jars, Cupcake Boxes, Corporate Gift Boxes &amp; Custom Gift Boxes for Birthday, Anniversary, Wedding, Eid, Ramadan, Thank You, Congratulations &amp; Corporate Gifting.
+        </p>
+        <div className="bf-cat-grid">
+          <div className="bf-cat-card" style={{ padding: 0, overflow: "hidden" }}>
+            <img src="/images/giftbox-cat.jpg" alt="Gift Hampers and Chocolate Boxes" loading="lazy" style={{ width: "100%", height: "150px", objectFit: "cover", display: "block" }} />
+            <div style={{ padding: "14px" }}>
+              <h3 style={{ margin: "0 0 4px" }}>Gift Hampers &amp; Boxes</h3>
+              <p className="bf-hint" style={{ margin: 0 }}>Chocolate, Brownie &amp; Cookie Gift Boxes</p>
+            </div>
+          </div>
+          <div className="bf-cat-card" style={{ padding: 0, overflow: "hidden" }}>
+            <img src="/images/cupcakes-hero.jpg" alt="Cupcake Boxes and Dessert Jars" loading="lazy" style={{ width: "100%", height: "150px", objectFit: "cover", display: "block" }} />
+            <div style={{ padding: "14px" }}>
+              <h3 style={{ margin: "0 0 4px" }}>Cupcake Boxes &amp; Jars</h3>
+              <p className="bf-hint" style={{ margin: 0 }}>Dessert Jars &amp; Celebration Cupcakes</p>
+            </div>
+          </div>
+          <div className="bf-cat-card" style={{ padding: 0, overflow: "hidden" }}>
+            <img src="/images/cakes-hero.jpg" alt="Eid, Ramadan and Wedding Gifting" loading="lazy" style={{ width: "100%", height: "150px", objectFit: "cover", display: "block" }} />
+            <div style={{ padding: "14px" }}>
+              <h3 style={{ margin: "0 0 4px" }}>Festive &amp; Corporate</h3>
+              <p className="bf-hint" style={{ margin: 0 }}>Eid, Ramadan, Wedding &amp; Corporate Gifting</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="reviews-heading" style={{ marginBottom: "28px" }}>
+        <h2 id="reviews-heading" className="bf-h2" style={{ marginBottom: "12px" }}>
+          Loved by Home &amp; Studio Bakeries
+        </h2>
+        <div className="bf-cat-grid">
+          <article className="bf-card" style={{ textAlign: "left" }}>
+            <p style={{ margin: "0 0 8px", fontWeight: 700 }}>&ldquo;Our custom cake quotes and advance deposits are finally organized.&rdquo;</p>
+            <p className="bf-hint" style={{ margin: 0 }}>— Cocoa House, Karachi (Premium)</p>
+          </article>
+          <article className="bf-card" style={{ textAlign: "left" }}>
+            <p style={{ margin: "0 0 8px", fontWeight: 700 }}>&ldquo;Customers love the clean storefront link and instant PKR cart.&rdquo;</p>
+            <p className="bf-hint" style={{ margin: 0 }}>— Sara Bakes, Karachi (Free)</p>
+          </article>
+          <article className="bf-card" style={{ textAlign: "left" }}>
+            <p style={{ margin: "0 0 8px", fontWeight: 700 }}>&ldquo;Private tracking links cut our WhatsApp status messages in half.&rdquo;</p>
+            <p className="bf-hint" style={{ margin: 0 }}>— Studio Bakeries across Pakistan</p>
+          </article>
+        </div>
       </section>
 
       <section className="bf-section" aria-labelledby="plans-heading">

@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import type { PlanId } from "../../shared/plans.ts";
 import {
   ApiRequestError,
+  approveAdminSubscriptionPayment,
   fetchAdminBakeries,
+  fetchAdminSubscriptionPayments,
   fetchAdminSummary,
+  rejectAdminSubscriptionPayment,
   updateAdminBakery,
   type AdminBakeryItem,
+  type AdminSubscriptionPayment,
   type AdminSummaryData,
 } from "../lib/api.ts";
+import { formatPkr } from "../../shared/plans.ts";
 
 type AdminState =
   | { status: "loading" }
@@ -28,6 +32,23 @@ export function AdminPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [detailBakery, setDetailBakery] = useState<AdminBakeryItem | null>(null);
+  const [subPayments, setSubPayments] = useState<AdminSubscriptionPayment[]>([]);
+  const [subBusyId, setSubBusyId] = useState<string | null>(null);
+  const [subMsg, setSubMsg] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+
+  const reloadSubPayments = useCallback(async () => {
+    try {
+      const list = await fetchAdminSubscriptionPayments();
+      setSubPayments(list);
+    } catch {
+      // Admin guard handled by main state
+    }
+  }, []);
+
+  useEffect(() => {
+    void reloadSubPayments();
+  }, [reloadSubPayments]);
   const [rejectionReason, setRejectionReason] = useState("");
   const [actionMessage, setActionMessage] = useState<{
     kind: "success" | "error";
@@ -114,27 +135,6 @@ export function AdminPage() {
       setActionMessage({
         kind: "error",
         text: err instanceof Error ? err.message : "Could not update bakery status.",
-      });
-    } finally {
-      setMutating(false);
-    }
-  }
-
-  async function handlePlanChange(bakery: AdminBakeryItem, nextPlan: PlanId) {
-    if (nextPlan === bakery.plan) return;
-    setMutating(true);
-    setActionMessage(null);
-    try {
-      await updateAdminBakery(bakery.id, { plan: nextPlan });
-      setActionMessage({
-        kind: "success",
-        text: `Changed "${bakery.name}" plan to ${nextPlan.toUpperCase()}.`,
-      });
-      await reloadAdmin(statusFilter, searchQuery);
-    } catch (err) {
-      setActionMessage({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Could not update bakery plan.",
       });
     } finally {
       setMutating(false);
@@ -330,23 +330,14 @@ export function AdminPage() {
                         gap: "8px",
                       }}
                     >
-                      <label htmlFor={`plan-${bakery.id}`} className="bf-hint">
-                        Plan:
-                      </label>
-                      <select
-                        id={`plan-${bakery.id}`}
-                        className="bf-input"
-                        style={{ width: "auto" }}
-                        value={bakery.plan}
-                        disabled={mutating}
-                        onChange={(e) =>
-                          void handlePlanChange(bakery, e.target.value as PlanId)
-                        }
+                      <span className="bf-badge">Plan: {bakery.plan.toUpperCase()}</span>
+                      <button
+                        type="button"
+                        className="bf-btn bf-btn-secondary"
+                        onClick={() => setDetailBakery(bakery)}
                       >
-                        <option value="free">Free</option>
-                        <option value="pro">Pro</option>
-                        <option value="premium">Premium</option>
-                      </select>
+                        View Details
+                      </button>
 
                       {(bakery.status === "pending" || bakery.status === "rejected") && (
                         <button
@@ -466,6 +457,312 @@ export function AdminPage() {
           </article>
         </div>
       )}
+      <article className="bf-card" style={{ marginTop: "20px" }}>
+        <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
+          Subscription Payments (PayFast Pakistan)
+        </h2>
+        <p className="bf-hint" style={{ marginTop: 0 }}>
+          Approve or reject verified PayFast subscription payments. Only PayFast-verified successful payments can be approved.
+        </p>
+
+        {subMsg && (
+          <div
+            className={`bf-status ${subMsg.kind === "error" ? "bf-status-error" : "bf-status-ok"}`}
+            role="status"
+            style={{ marginBottom: "12px" }}
+          >
+            <span>{subMsg.text}</span>
+          </div>
+        )}
+
+        {subPayments.length === 0 ? (
+          <p className="bf-hint">No subscription payment requests yet.</p>
+        ) : (
+          <div className="bf-grid">
+            {subPayments.map((sp) => (
+              <div
+                key={sp.id}
+                className="bf-card"
+                style={{ background: "var(--bf-paper)", padding: "14px" }}
+              >
+                <div className="bf-row-between">
+                  <div>
+                    <strong>{sp.bakeryName}</strong> ({sp.ownerName} &bull; {sp.ownerEmail})
+                    <div className="bf-hint">
+                      {sp.plan.toUpperCase()} &bull; {formatPkr(sp.amount)} &bull; Basket:{" "}
+                      <code className="bf-code">{sp.basketId}</code>
+                      {sp.transactionId ? ` • Txn: ${sp.transactionId}` : ""} &bull;{" "}
+                      {sp.createdAt.slice(0, 10)}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    <span className="bf-badge">Gateway: {sp.status.toUpperCase()}</span>
+                    <span className="bf-badge">Admin: {sp.adminStatus.toUpperCase()}</span>
+                  </div>
+                </div>
+
+                {sp.adminReason && (
+                  <p className="bf-hint" style={{ margin: "6px 0 0" }}>
+                    Reason: {sp.adminReason}
+                  </p>
+                )}
+
+                {sp.adminStatus === "pending" && (
+                  <div className="bf-actions" style={{ marginTop: "10px" }}>
+                    <button
+                      type="button"
+                      className="bf-btn bf-btn-primary"
+                      disabled={subBusyId === sp.id || sp.status !== "successful"}
+                      onClick={async () => {
+                        if (!window.confirm(`Approve ${sp.plan.toUpperCase()} (${formatPkr(sp.amount)}) for ${sp.bakeryName}?`)) {
+                          return;
+                        }
+                        setSubBusyId(sp.id);
+                        setSubMsg(null);
+                        try {
+                          await approveAdminSubscriptionPayment(sp.id);
+                          setSubMsg({ kind: "success", text: `Approved ${sp.bakeryName} (${sp.plan.toUpperCase()}).` });
+                          await reloadSubPayments();
+                        } catch (err) {
+                          setSubMsg({
+                            kind: "error",
+                            text: err instanceof Error ? err.message : "Could not approve payment.",
+                          });
+                        } finally {
+                          setSubBusyId(null);
+                        }
+                      }}
+                    >
+                      Approve Payment
+                    </button>
+                    <button
+                      type="button"
+                      className="bf-btn bf-btn-secondary"
+                      disabled={subBusyId === sp.id}
+                      onClick={async () => {
+                        const reason = window.prompt("Enter rejection reason:", "Payment could not be verified.");
+                        if (reason === null) return;
+                        setSubBusyId(sp.id);
+                        setSubMsg(null);
+                        try {
+                          await rejectAdminSubscriptionPayment(sp.id, reason.trim() || "Rejected by admin.");
+                          setSubMsg({ kind: "success", text: `Rejected payment for ${sp.bakeryName}.` });
+                          await reloadSubPayments();
+                        } catch (err) {
+                          setSubMsg({
+                            kind: "error",
+                            text: err instanceof Error ? err.message : "Could not reject payment.",
+                          });
+                        } finally {
+                          setSubBusyId(null);
+                        }
+                      }}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </article>
+      {detailBakery && (() => {
+        const latestPay = subPayments.find((p) => p.bakeryId === detailBakery.id) ?? null;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bakery-detail-heading"
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(56, 30, 40, 0.58)",
+              display: "grid",
+              placeItems: "center",
+              padding: "16px",
+              zIndex: 50,
+            }}
+          >
+            <div
+              className="bf-card"
+              style={{
+                maxWidth: "860px",
+                width: "100%",
+                maxHeight: "92vh",
+                overflowY: "auto",
+                padding: "24px",
+                background: "var(--bf-paper)",
+              }}
+            >
+              <div className="bf-row-between" style={{ marginBottom: "16px" }}>
+                <div>
+                  <p className="bf-eyebrow" style={{ margin: "0 0 4px" }}>
+                    Application &amp; Payment Review
+                  </p>
+                  <h2 id="bakery-detail-heading" style={{ margin: 0, fontSize: "1.5rem" }}>
+                    {detailBakery.name}
+                  </h2>
+                </div>
+                <button type="button" className="bf-btn bf-btn-secondary" onClick={() => setDetailBakery(null)}>
+                  Close
+                </button>
+              </div>
+
+              <div className="bf-grid bf-grid-2" style={{ marginBottom: "16px" }}>
+                <div className="bf-card" style={{ background: "#FFFFFF" }}>
+                  <h3 style={{ margin: "0 0 10px", fontSize: "1.05rem" }}>Bakery Information</h3>
+                  <p style={{ margin: "0 0 6px" }}><strong>Bakery:</strong> {detailBakery.name}</p>
+                  <p style={{ margin: "0 0 6px" }}><strong>Owner:</strong> {detailBakery.ownerName}</p>
+                  <p style={{ margin: "0 0 6px" }}><strong>Email:</strong> {detailBakery.ownerEmail}</p>
+                  <p style={{ margin: "0 0 6px" }}><strong>Phone:</strong> {detailBakery.phone}</p>
+                  <p style={{ margin: "0 0 6px" }}><strong>City:</strong> {detailBakery.city}</p>
+                  <p style={{ margin: "0 0 6px" }}><strong>Store URL:</strong> <code className="bf-code">/store/{detailBakery.slug}</code></p>
+                  <p style={{ margin: 0 }}>
+                    <strong>Status:</strong> <span className="bf-badge">{detailBakery.status.toUpperCase()}</span>
+                  </p>
+                </div>
+
+                <div className="bf-card" style={{ background: "#FFFFFF" }}>
+                  <h3 style={{ margin: "0 0 10px", fontSize: "1.05rem" }}>Subscription Details</h3>
+                  <p style={{ margin: "0 0 6px" }}>
+                    <strong>Selected Plan (Read-only):</strong>{" "}
+                    <span className="bf-badge">{(latestPay?.plan ?? detailBakery.plan).toUpperCase()}</span>
+                  </p>
+                  {latestPay ? (
+                    <>
+                      <p style={{ margin: "0 0 6px" }}><strong>Price &amp; Billing:</strong> {formatPkr(latestPay.amount)} / month</p>
+                      <p style={{ margin: "0 0 6px" }}><strong>Payment Date:</strong> {latestPay.createdAt.slice(0, 10)}</p>
+                      <p style={{ margin: "0 0 6px" }}><strong>Gateway Status:</strong> {latestPay.status.toUpperCase()}</p>
+                      <p style={{ margin: "0 0 6px" }}><strong>Admin Status:</strong> {latestPay.adminStatus.toUpperCase()}</p>
+                      <p style={{ margin: 0 }}><strong>Transaction / Basket:</strong> <code className="bf-code">{latestPay.transactionId ?? latestPay.basketId}</code></p>
+                    </>
+                  ) : (
+                    <p className="bf-hint" style={{ margin: 0 }}>
+                      No subscription payment record submitted yet.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div
+                className="bf-card"
+                style={{
+                  background: "var(--bf-surface-warm)",
+                  border: "2px solid var(--bf-pink)",
+                  marginBottom: "16px",
+                }}
+              >
+                <div className="bf-row-between" style={{ marginBottom: "10px" }}>
+                  <h3 style={{ margin: 0, fontSize: "1.15rem", letterSpacing: "0.03em" }}>
+                    PAYMENT VERIFICATION
+                  </h3>
+                  <span className="bf-badge">
+                    {latestPay ? latestPay.status.toUpperCase() : "UNPAID"}
+                  </span>
+                </div>
+                {latestPay ? (
+                  <div className="bf-grid">
+                    <p style={{ margin: 0 }}>
+                      <strong>Amount:</strong> {formatPkr(latestPay.amount)} &bull;{" "}
+                      <strong>Gateway:</strong> {latestPay.gateway.toUpperCase()} &bull;{" "}
+                      <strong>Ref:</strong> <code className="bf-code">{latestPay.transactionId ?? latestPay.basketId}</code>
+                    </p>
+                    {latestPay.proofMediaId ? (
+                      <div className="bf-grid">
+                        <img
+                          src={`/api/admin/subscription-payments/${latestPay.id}/proof`}
+                          alt={`Payment receipt for ${detailBakery.name}`}
+                          style={{
+                            maxWidth: "100%",
+                            maxHeight: "340px",
+                            objectFit: "contain",
+                            borderRadius: "10px",
+                            border: "1px solid var(--bf-border)",
+                            background: "#FFFFFF",
+                          }}
+                        />
+                        <div className="bf-actions">
+                          <a
+                            href={`/api/admin/subscription-payments/${latestPay.id}/proof`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="bf-btn bf-btn-secondary"
+                          >
+                            View Full Size
+                          </a>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="bf-status bf-status-warn" role="status">
+                    <span>Payment Proof Not Uploaded.</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="bf-row-between" style={{ flexWrap: "wrap", gap: "8px" }}>
+                <span className="bf-hint">Admin Governance Actions:</span>
+                <div className="bf-actions">
+                  {(detailBakery.status === "pending" || detailBakery.status === "rejected") && (
+                    <button
+                      type="button"
+                      className="bf-btn bf-btn-primary"
+                      disabled={mutating}
+                      onClick={() => {
+                        setPendingAction({ bakeryId: detailBakery.id, bakeryName: detailBakery.name, action: "approve" });
+                        setDetailBakery(null);
+                      }}
+                    >
+                      Approve Application
+                    </button>
+                  )}
+                  {detailBakery.status === "pending" && (
+                    <button
+                      type="button"
+                      className="bf-btn bf-btn-secondary"
+                      disabled={mutating}
+                      onClick={() => {
+                        setPendingAction({ bakeryId: detailBakery.id, bakeryName: detailBakery.name, action: "reject" });
+                        setDetailBakery(null);
+                      }}
+                    >
+                      Reject Application
+                    </button>
+                  )}
+                  {detailBakery.status === "approved" && (
+                    <button
+                      type="button"
+                      className="bf-btn bf-btn-secondary"
+                      disabled={mutating}
+                      onClick={() => {
+                        setPendingAction({ bakeryId: detailBakery.id, bakeryName: detailBakery.name, action: "suspend" });
+                        setDetailBakery(null);
+                      }}
+                    >
+                      Suspend Bakery
+                    </button>
+                  )}
+                  {detailBakery.status === "suspended" && (
+                    <button
+                      type="button"
+                      className="bf-btn bf-btn-primary"
+                      disabled={mutating}
+                      onClick={() => {
+                        setPendingAction({ bakeryId: detailBakery.id, bakeryName: detailBakery.name, action: "reinstate" });
+                        setDetailBakery(null);
+                      }}
+                    >
+                      Reinstate Bakery
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 }

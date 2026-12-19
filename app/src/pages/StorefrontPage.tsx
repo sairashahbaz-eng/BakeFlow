@@ -106,7 +106,7 @@ export function StorefrontPage() {
           />
         )}
         <span className="bf-store-pill">
-          {store.city} &bull; {store.plan.toUpperCase()} Plan
+          {store.city}
         </span>
         <h1 id="storefront-title" className="bf-h1 bf-store-heading" style={{ margin: 0 }}>
           {store.name}
@@ -122,6 +122,9 @@ export function StorefrontPage() {
           >
             Browse cakes
           </a>
+          <Link to={`/store/${store.slug}/custom`} className="bf-btn bf-btn-primary">
+            Request a Custom Order
+          </Link>
           {whatsappUrl && (
             <a
               href={whatsappUrl}

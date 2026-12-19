@@ -66,6 +66,8 @@ export function CatalogPage() {
   const [prodDescription, setProdDescription] = useState("");
   const [prodFeatured, setProdFeatured] = useState(false);
   const [prodImageId, setProdImageId] = useState("");
+  const [prodPreviewUrl, setProdPreviewUrl] = useState<string | null>(null);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [variantLabel, setVariantLabel] = useState("1 lb");
   const [variantPrice, setVariantPrice] = useState("1500");
 
@@ -238,11 +240,14 @@ export function CatalogPage() {
     setBusy(true);
     setFeedback(null);
     try {
-      await uploadOwnerMediaFile({
+      const uploaded = await uploadOwnerMediaFile({
         file: uploadFile,
         kind: uploadKind,
         caption: uploadCaption.trim() || undefined,
       });
+      if (uploadKind === "product") {
+        setProdImageId(uploaded.id);
+      }
       setUploadFile(null);
       setUploadCaption("");
       setFeedback({ kind: "success", text: "Image uploaded to private R2 storage." });
@@ -276,6 +281,39 @@ export function CatalogPage() {
 
   async function handleAddProduct(e: FormEvent) {
     e.preventDefault();
+    if (editingProductId) {
+      if (!prodCategoryId || !prodName.trim()) {
+        setFeedback({ kind: "error", text: "Select a category and enter a product name." });
+        return;
+      }
+      setBusy(true);
+      setFeedback(null);
+      try {
+        await updateOwnerProduct(editingProductId, {
+          categoryId: prodCategoryId,
+          name: prodName.trim(),
+          description: prodDescription.trim(),
+          featured: prodFeatured,
+          imageId: prodImageId || null,
+        });
+        setEditingProductId(null);
+        setProdName("");
+        setProdDescription("");
+        setProdFeatured(false);
+        setProdImageId("");
+        setProdPreviewUrl(null);
+        setFeedback({ kind: "success", text: "Product updated." });
+        await reloadAll();
+      } catch (err) {
+        setFeedback({
+          kind: "error",
+          text: err instanceof Error ? err.message : "Could not update product.",
+        });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const price = Number(variantPrice);
     if (!prodCategoryId || !prodName.trim() || !variantLabel.trim() || !Number.isInteger(price) || price <= 0) {
       setFeedback({
@@ -299,6 +337,7 @@ export function CatalogPage() {
       setProdDescription("");
       setProdFeatured(false);
       setProdImageId("");
+      setProdPreviewUrl(null);
       setFeedback({ kind: "success", text: "Product created." });
       await reloadAll();
     } catch (err) {
@@ -670,7 +709,10 @@ export function CatalogPage() {
                     className="bf-input"
                     value={prodImageId}
                     disabled={busy}
-                    onChange={(e) => setProdImageId(e.target.value)}
+                    onChange={(e) => {
+                      setProdImageId(e.target.value);
+                      setProdPreviewUrl(null);
+                    }}
                   >
                     <option value="">No photo</option>
                     {state.media
@@ -681,6 +723,60 @@ export function CatalogPage() {
                         </option>
                       ))}
                   </select>
+                  <input
+                    id="prod-image-file"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={busy}
+                    style={{ marginTop: "8px", display: "block" }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+                        setFeedback({ kind: "error", text: "Please choose a JPEG, PNG, or WebP image." });
+                        return;
+                      }
+                      if (file.size > 3 * 1024 * 1024) {
+                        setFeedback({ kind: "error", text: "Image must be 3 MiB or smaller." });
+                        return;
+                      }
+                      const localUrl = URL.createObjectURL(file);
+                      setProdPreviewUrl(localUrl);
+                      setBusy(true);
+                      setFeedback(null);
+                      try {
+                        const uploaded = await uploadOwnerMediaFile({
+                          file,
+                          kind: "product",
+                          caption: prodName.trim() || file.name,
+                        });
+                        setProdImageId(uploaded.id);
+                        setFeedback({ kind: "success", text: "Product photo uploaded and selected." });
+                        await reloadAll();
+                      } catch (err) {
+                        setFeedback({
+                          kind: "error",
+                          text: err instanceof Error ? err.message : "Product photo upload failed.",
+                        });
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  />
+                  {(prodPreviewUrl || prodImageId) && (
+                    <img
+                      src={prodPreviewUrl ?? `/api/owner/media/${prodImageId}`}
+                      alt="Selected product preview"
+                      style={{
+                        marginTop: "8px",
+                        width: "84px",
+                        height: "84px",
+                        objectFit: "cover",
+                        borderRadius: "8px",
+                        border: "1px solid var(--bf-border)",
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className="bf-field">
@@ -707,9 +803,28 @@ export function CatalogPage() {
                 <span>Featured on storefront</span>
               </label>
 
-              <button type="submit" className="bf-btn bf-btn-primary" disabled={busy}>
-                Create product
-              </button>
+              <div className="bf-actions">
+                <button type="submit" className="bf-btn bf-btn-primary" disabled={busy}>
+                  {editingProductId ? "Save product changes" : "Create product"}
+                </button>
+                {editingProductId && (
+                  <button
+                    type="button"
+                    className="bf-btn bf-btn-secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditingProductId(null);
+                      setProdName("");
+                      setProdDescription("");
+                      setProdFeatured(false);
+                      setProdImageId("");
+                      setProdPreviewUrl(null);
+                    }}
+                  >
+                    Cancel edit
+                  </button>
+                )}
+              </div>
             </form>
 
             {state.products.length > 0 && (
@@ -725,7 +840,27 @@ export function CatalogPage() {
                     )}
                     <div className="bf-row-between">
                       <strong>{p.name}</strong>
-                      <span className="bf-badge">{p.active ? "ACTIVE" : "ARCHIVED"}</span>
+                      <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                        <button
+                          type="button"
+                          className="bf-btn bf-btn-secondary"
+                          style={{ padding: "4px 10px", fontSize: "0.8rem" }}
+                          disabled={busy}
+                          onClick={() => {
+                            setEditingProductId(p.id);
+                            setProdCategoryId(p.categoryId);
+                            setProdName(p.name);
+                            setProdDescription(p.description ?? "");
+                            setProdFeatured(Boolean(p.featured));
+                            setProdImageId(p.imageId ?? "");
+                            setProdPreviewUrl(null);
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <span className="bf-badge">{p.active ? "ACTIVE" : "ARCHIVED"}</span>
+                      </div>
                     </div>
                     {p.description && <p className="bf-hint">{p.description}</p>}
                     <ul className="bf-list">
