@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type {
@@ -5,12 +6,15 @@ import type {
   OwnerOrderDetail,
   OwnerOrderSummary,
 } from "../../shared/orders.ts";
+import type { PaymentRecord } from "../../shared/payments.ts";
 import { formatPkr } from "../../shared/plans.ts";
 import {
   ApiRequestError,
   fetchOwnerOrderDetail,
   fetchOwnerOrders,
+  fetchOwnerPayments,
   recordOrderCashPayment,
+  reviewOwnerPaymentApi,
   updateOwnerOrderStatus,
 } from "../lib/api.ts";
 
@@ -28,6 +32,8 @@ export function OwnerOrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState<OwnerOrderDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [cashAmount, setCashAmount] = useState("");
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
   const [feedback, setFeedback] = useState<{
     kind: "success" | "error";
@@ -58,6 +64,7 @@ export function OwnerOrdersPage() {
 
   useEffect(() => {
     let active = true;
+
     fetchOwnerOrders({ status: statusFilter, serviceDate: dateFilter })
       .then((orders) => {
         if (active) setState({ status: "ready", orders });
@@ -85,13 +92,39 @@ export function OwnerOrdersPage() {
     };
   }, [statusFilter, dateFilter]);
 
+  async function loadPayments(orderId: string) {
+    setPaymentsLoading(true);
+    try {
+      const records = await fetchOwnerPayments();
+      setPayments(records.filter((payment) => payment.orderId === orderId));
+    } catch (err) {
+      setPayments([]);
+      setFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not load payment proofs.",
+      });
+    } finally {
+      setPaymentsLoading(false);
+    }
+  }
+
+  async function refreshSelectedOrder(orderId: string) {
+    const updated = await fetchOwnerOrderDetail(orderId);
+    setSelectedOrder(updated);
+    setCashAmount(updated.amountDue > 0 ? String(updated.amountDue) : "");
+    await loadPayments(orderId);
+  }
+
   async function handleSelectOrder(orderId: string) {
     setDetailLoading(true);
     setFeedback(null);
+    setPayments([]);
+
     try {
       const detail = await fetchOwnerOrderDetail(orderId);
       setSelectedOrder(detail);
       setCashAmount(detail.amountDue > 0 ? String(detail.amountDue) : "");
+      await loadPayments(orderId);
     } catch (err) {
       setFeedback({
         kind: "error",
@@ -102,19 +135,59 @@ export function OwnerOrdersPage() {
     }
   }
 
+  async function handleReviewPayment(
+    paymentId: string,
+    action: "verify" | "reject"
+  ) {
+    const confirmed = window.confirm(
+      action === "verify"
+        ? "Verify this payment proof? The verified amount will reduce the order's due."
+        : "Reject this payment proof? The order's due will remain unchanged."
+    );
+
+    if (!confirmed || !selectedOrder) return;
+
+    setMutating(true);
+    setFeedback(null);
+
+    try {
+      await reviewOwnerPaymentApi(paymentId, action);
+      await refreshSelectedOrder(selectedOrder.id);
+
+      setFeedback({
+        kind: "success",
+        text:
+          action === "verify"
+            ? "Payment proof verified successfully. Order balance updated."
+            : "Payment proof rejected. Order balance remains unchanged.",
+      });
+
+      await loadOrders(statusFilter, dateFilter);
+    } catch (err) {
+      setFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Could not review payment proof.",
+      });
+    } finally {
+      setMutating(false);
+    }
+  }
+
   async function handleRecordCash(orderId: string) {
     const amount = Number(cashAmount);
+
     if (!Number.isInteger(amount) || amount <= 0) {
       setFeedback({ kind: "error", text: "Enter a positive integer cash amount." });
       return;
     }
+
     setMutating(true);
     setFeedback(null);
+
     try {
       await recordOrderCashPayment(orderId, amount);
-      const updated = await fetchOwnerOrderDetail(orderId);
-      setSelectedOrder(updated);
-      setCashAmount(updated.amountDue > 0 ? String(updated.amountDue) : "");
+      await refreshSelectedOrder(orderId);
+
       setFeedback({
         kind: "success",
         text: `Recorded PKR ${amount} cash payment.`,
@@ -132,13 +205,16 @@ export function OwnerOrdersPage() {
   async function handleTransition(orderId: string, nextStatus: OrderStatus) {
     setMutating(true);
     setFeedback(null);
+
     try {
       const updated = await updateOwnerOrderStatus(orderId, nextStatus);
       setSelectedOrder(updated);
+
       setFeedback({
         kind: "success",
         text: `Order ${updated.reference} moved to ${updated.status}.`,
       });
+
       await loadOrders(statusFilter, dateFilter);
     } catch (err) {
       setFeedback({
@@ -159,6 +235,7 @@ export function OwnerOrdersPage() {
             Orders
           </h1>
         </div>
+
         <Link to="/dashboard" className="bf-btn bf-btn-secondary">
           Back to dashboard
         </Link>
@@ -267,6 +344,7 @@ export function OwnerOrdersPage() {
               <h2 style={{ margin: 0, fontSize: "1.25rem" }}>
                 Queue ({state.orders.length})
               </h2>
+
               {state.orders.length === 0 ? (
                 <p className="bf-hint">No orders match the current filters.</p>
               ) : (
@@ -281,14 +359,17 @@ export function OwnerOrdersPage() {
                         <strong>{order.reference}</strong>
                         <span className="bf-badge">{order.status.toUpperCase()}</span>
                       </div>
+
                       <p style={{ margin: 0 }}>
                         {order.guestName} &bull; {order.phone}
                       </p>
+
                       <p className="bf-hint">
                         {order.serviceDate} ({order.slot}) &bull; {order.mode.toUpperCase()}{" "}
                         {order.areaName ? `(${order.areaName})` : ""} &bull;{" "}
                         <strong>{formatPkr(order.total)}</strong>
                       </p>
+
                       <button
                         type="button"
                         className="bf-btn bf-btn-secondary"
@@ -305,30 +386,40 @@ export function OwnerOrdersPage() {
 
             <article className="bf-card">
               <h2 style={{ margin: 0, fontSize: "1.25rem" }}>Order details</h2>
+
               {!selectedOrder ? (
-                <p className="bf-hint">Select an order from the queue to view items and history.</p>
+                <p className="bf-hint">
+                  Select an order from the queue to view items and history.
+                </p>
               ) : (
                 <div className="bf-grid">
                   <div className="bf-row-between">
                     <strong>{selectedOrder.reference}</strong>
-                    <span className="bf-badge">{selectedOrder.status.toUpperCase()}</span>
+                    <span className="bf-badge">
+                      {selectedOrder.status.toUpperCase()}
+                    </span>
                   </div>
+
                   <p style={{ margin: 0 }}>
                     <strong>Customer:</strong> {selectedOrder.guestName} ({selectedOrder.phone})
                   </p>
+
                   <p style={{ margin: 0 }}>
                     <strong>Fulfillment:</strong> {selectedOrder.mode.toUpperCase()} &bull;{" "}
                     {selectedOrder.serviceDate} ({selectedOrder.slot})
                   </p>
+
                   {selectedOrder.address && (
                     <p style={{ margin: 0 }}>
                       <strong>Address:</strong> {selectedOrder.address}
                     </p>
                   )}
+
                   <p style={{ margin: 0 }}>
                     <strong>Total:</strong> {formatPkr(selectedOrder.total)} (Delivery{" "}
                     {formatPkr(selectedOrder.deliveryFee)})
                   </p>
+
                   <p style={{ margin: 0 }}>
                     <strong>Payment:</strong>{" "}
                     <span className="bf-badge">
@@ -337,6 +428,130 @@ export function OwnerOrdersPage() {
                     &bull; Paid {formatPkr(selectedOrder.verifiedPaid)} &bull; Due{" "}
                     {formatPkr(selectedOrder.amountDue)}
                   </p>
+
+                  <div
+                    style={{
+                      border: "1px solid var(--bf-border, #ead5df)",
+                      borderRadius: "14px",
+                      padding: "14px",
+                      display: "grid",
+                      gap: "12px",
+                    }}
+                  >
+                    <div className="bf-row-between">
+                      <strong>Payment proofs</strong>
+                      <span className="bf-badge">{payments.length}</span>
+                    </div>
+
+                    {paymentsLoading ? (
+                      <p className="bf-hint">Loading payment records...</p>
+                    ) : payments.length === 0 ? (
+                      <p className="bf-hint">
+                        No transfer payment proof has been uploaded for this order.
+                      </p>
+                    ) : (
+                      payments.map((payment) => (
+                        <div
+                          key={payment.id}
+                          style={{
+                            display: "grid",
+                            gap: "10px",
+                            padding: "12px",
+                            borderRadius: "12px",
+                            background: "var(--bf-paper)",
+                          }}
+                        >
+                          <div className="bf-row-between">
+                            <strong>{payment.method.toUpperCase()}</strong>
+                            <span className="bf-badge">
+                              {payment.status.toUpperCase()}
+                            </span>
+                          </div>
+
+                          <p style={{ margin: 0 }}>
+                            <strong>Submitted amount:</strong> {formatPkr(payment.amount)}
+                          </p>
+
+                          <p className="bf-hint" style={{ margin: 0 }}>
+                            Uploaded: {new Date(payment.createdAt).toLocaleString()}
+                          </p>
+
+                          {payment.proofId ? (
+                            <div>
+                              <strong>Uploaded receipt</strong>
+                              <a
+                                href={`/api/owner/media/${encodeURIComponent(payment.proofId)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ display: "block", marginTop: "8px" }}
+                              >
+                                <img
+                                  src={`/api/owner/media/${encodeURIComponent(payment.proofId)}`}
+                                  alt="Customer uploaded payment receipt"
+                                  style={{
+                                    display: "block",
+                                    width: "100%",
+                                    maxWidth: "340px",
+                                    maxHeight: "420px",
+                                    objectFit: "contain",
+                                    borderRadius: "12px",
+                                    border: "1px solid var(--bf-border, #ead5df)",
+                                    background: "#fff",
+                                  }}
+                                />
+                              </a>
+                              <p className="bf-hint">
+                                Select the receipt to open the full image.
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="bf-hint">No receipt image attached.</p>
+                          )}
+
+                          {payment.status === "pending" && payment.proofId && (
+                            <div className="bf-actions">
+                              <button
+                                type="button"
+                                className="bf-btn bf-btn-primary"
+                                disabled={mutating}
+                                onClick={() =>
+                                  void handleReviewPayment(payment.id, "verify")
+                                }
+                              >
+                                Verify payment
+                              </button>
+
+                              <button
+                                type="button"
+                                className="bf-btn bf-btn-secondary"
+                                disabled={mutating}
+                                onClick={() =>
+                                  void handleReviewPayment(payment.id, "reject")
+                                }
+                              >
+                                Reject proof
+                              </button>
+                            </div>
+                          )}
+
+                          {payment.status === "verified" && (
+                            <p className="bf-status bf-status-success">
+                              Payment verified.
+                              {payment.reviewedAt
+                                ? ` Reviewed ${new Date(payment.reviewedAt).toLocaleString()}.`
+                                : ""}
+                            </p>
+                          )}
+
+                          {payment.status === "rejected" && (
+                            <p className="bf-status bf-status-error">
+                              This payment proof was rejected.
+                            </p>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
 
                   {selectedOrder.amountDue > 0 &&
                     selectedOrder.status !== "rejected" &&
@@ -357,6 +572,7 @@ export function OwnerOrdersPage() {
                             onChange={(e) => setCashAmount(e.target.value)}
                           />
                         </div>
+
                         <button
                           type="button"
                           className="bf-btn bf-btn-secondary"
