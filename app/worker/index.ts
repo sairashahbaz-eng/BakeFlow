@@ -83,6 +83,7 @@ import {
   createEmailToken,
   isValidEmail,
   sendBakeFlowEmail,
+  sha256Hex,
 } from "./lib/email.ts";
 import { getOwnerReports } from "./db/reports.ts";
 import {
@@ -940,6 +941,12 @@ export function createApp() {
       .bind(c.req.param("id"))
       .first<{ guest_name: string; guest_email: string | null }>();
     if (reqRow?.guest_email) {
+      const rawToken = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "");
+      const tokenHash = await sha256Hex(rawToken);
+      await c.env.DB
+        .prepare(`UPDATE requests SET token_hash = ? WHERE id = ?`)
+        .bind(tokenHash, c.req.param("id"))
+        .run();
       const baseOrigin = (c.env.APP_BASE_URL?.trim() || c.env.BETTER_AUTH_URL?.trim() || new URL(c.req.url).origin).replace(/\/$/, "");
       await sendBakeFlowEmail(c.env, {
         eventKey: `customer-quote-${c.req.param("id")}`,
@@ -954,7 +961,7 @@ export function createApp() {
           `Valid until: ${input.expiresAt}`,
         ],
         actionLabel: "Accept or Reject Quote",
-        actionUrl: `${baseOrigin}/demos`,
+        actionUrl: `${baseOrigin}/request#${rawToken}`,
       }).catch(() => {});
     }
     return c.json({ data: updated }, 201);
@@ -1103,6 +1110,36 @@ export function createApp() {
         { error: { code: "NOT_FOUND", message: "Invalid or unknown request link." } },
         404
       );
+    }
+
+    const tokenHash = await sha256Hex(token);
+    const reqMeta = await c.env.DB
+      .prepare(
+        `SELECT r.id, r.guest_name, b.id AS bakery_id, b.name AS bakery_name,
+                COALESCE(b.notification_email, u.email) AS owner_email
+         FROM requests r
+         JOIN bakeries b ON b.id = r.bakery_id
+         JOIN "user" u ON u.id = b.owner_id
+         WHERE r.token_hash = ?`
+      )
+      .bind(tokenHash)
+      .first<{ id: string; guest_name: string; bakery_id: string; bakery_name: string; owner_email: string }>();
+    if (reqMeta?.owner_email) {
+      const accepted = input.decision === "accept";
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `owner-quote-decision-${reqMeta.id}-${input.decision}`,
+        to: reqMeta.owner_email,
+        role: "owner",
+        bakeryId: reqMeta.bakery_id,
+        subject: `Quote ${accepted ? "Accepted" : "Rejected"} — ${reqMeta.bakery_name}`,
+        greeting: `Hi ${reqMeta.bakery_name},`,
+        heading: `Customer ${accepted ? "Accepted" : "Rejected"} Your Quote`,
+        bodyLines: [
+          `Customer: ${reqMeta.guest_name}`,
+          `Request ID: ${reqMeta.id}`,
+          `Decision: ${accepted ? "Accepted" : "Rejected"}`,
+        ],
+      }).catch(() => {});
     }
 
     return c.json({ data: result }, 200);
