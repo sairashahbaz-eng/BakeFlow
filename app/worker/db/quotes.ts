@@ -1,3 +1,4 @@
+import { deleteStorageObject, putStorageObject } from "../services/storage.ts";
 import { z } from "zod";
 import type { OwnerBakeryRecord } from "../../shared/bakery.ts";
 import { normalizeSlug } from "../../shared/bakery.ts";
@@ -129,7 +130,7 @@ export async function createCustomRequest(
     const { mime, ext } = inspectImageSignature(bytes, photoFile.type);
     const mediaId = `med_${crypto.randomUUID().replace(/-/g, "")}`;
     const objectKey = `bakeries/${bakery.id}/custom_request/${mediaId}.${ext}`;
-    await env.MEDIA.put(objectKey, bytes, { httpMetadata: { contentType: mime } });
+    await putStorageObject(env, objectKey, bytes, mime);
     try {
       await insertMediaRow(env.DB, {
         id: mediaId,
@@ -144,7 +145,7 @@ export async function createCustomRequest(
       uploadedMediaId = mediaId;
       uploadedObjectKey = objectKey;
     } catch (err) {
-      await env.MEDIA.delete(objectKey).catch(() => {});
+      await deleteStorageObject(env, objectKey).catch(() => {});
       throw err;
     }
   }
@@ -187,7 +188,7 @@ export async function createCustomRequest(
       .run();
   } catch (err) {
     if (uploadedObjectKey) {
-      await env.MEDIA.delete(uploadedObjectKey).catch(() => {});
+      await deleteStorageObject(env, uploadedObjectKey).catch(() => {});
     }
     throw err;
   }

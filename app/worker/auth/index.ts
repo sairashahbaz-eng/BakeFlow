@@ -4,13 +4,24 @@ import { D1Dialect } from "kysely-d1";
 
 export interface WorkerBindings {
   DB: D1Database;
-  MEDIA: R2Bucket;
+  MEDIA?: R2Bucket;
   BETTER_AUTH_URL: string;
+  APP_BASE_URL?: string;
   BETTER_AUTH_SECRET: string;
   TRACKING_SECRET?: string;
   PAYFAST_MERCHANT_ID?: string;
   PAYFAST_SECURED_KEY?: string;
   PAYFAST_SANDBOX?: string;
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
+  SUPER_ADMIN_EMAIL?: string;
+  GMAIL_CLIENT_ID?: string;
+  GMAIL_CLIENT_SECRET?: string;
+  GMAIL_REFRESH_TOKEN?: string;
+  GMAIL_USER?: string;
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_STORAGE_BUCKET?: string;
   ENVIRONMENT?: string;
 }
 

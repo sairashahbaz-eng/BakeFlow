@@ -1,3 +1,4 @@
+import { getStorageObject, putStorageObject } from "./services/storage.ts";
 import { Hono, type Context } from "hono";
 import { z, type ZodSchema } from "zod";
 import {
@@ -77,6 +78,12 @@ import {
   reviewOwnerPayment,
   submitGuestPaymentProof,
 } from "./db/payments.ts";
+import {
+  consumeEmailToken,
+  createEmailToken,
+  isValidEmail,
+  sendBakeFlowEmail,
+} from "./lib/email.ts";
 import { getOwnerReports } from "./db/reports.ts";
 import {
   adminApproveSubscriptionPayment,
@@ -180,9 +187,149 @@ export function createApp() {
     return c.json({ data }, 200);
   });
 
-  app.all("/api/auth/*", (c) => {
+  app.post("/api/auth/forgot-password", async (c) => {
+    const body = await c.req.json<{ email?: string }>().catch(() => null);
+    const email = body?.email?.trim().toLowerCase() ?? "";
+    if (!isValidEmail(email)) {
+      return c.json({ ok: true, data: { message: "If an account exists for that email, a reset link has been sent." } });
+    }
+    const recent = await c.env.DB
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM email_tokens
+         WHERE email = ? AND purpose = 'password_reset' AND created_at > datetime('now', '-5 minutes')`
+      )
+      .bind(email)
+      .first<{ cnt: number }>();
+    if ((recent?.cnt ?? 0) >= 3) {
+      return c.json({ ok: true, data: { message: "If an account exists for that email, a reset link has been sent." } });
+    }
+    const userRow = await c.env.DB
+      .prepare(`SELECT id, name, email FROM "user" WHERE LOWER(email) = ?`)
+      .bind(email)
+      .first<{ id: string; name: string; email: string }>();
+    if (userRow) {
+      const token = await createEmailToken(c.env.DB, {
+        userId: userRow.id,
+        email: userRow.email,
+        purpose: "password_reset",
+        ttlMinutes: 30,
+      });
+      const origin = (c.env.APP_BASE_URL || c.env.BETTER_AUTH_URL).replace(/\/$/, "");
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `pwd-reset-${crypto.randomUUID()}`,
+        to: userRow.email,
+        role: "customer",
+        subject: "Reset your BakeFlow password",
+        greeting: `Hi ${userRow.name},`,
+        heading: "Password Reset Request",
+        bodyLines: [
+          "We received a request to reset your BakeFlow password. This link expires in 30 minutes and can only be used once.",
+        ],
+        actionLabel: "Reset Password",
+        actionUrl: `${origin}/reset-password#${token}`,
+      });
+    }
+    return c.json({ ok: true, data: { message: "If an account exists for that email, a reset link has been sent." } });
+  });
+
+  app.post("/api/auth/reset-password", async (c) => {
+    const body = await c.req.json<{ token?: string; password?: string }>().catch(() => null);
+    const token = body?.token?.trim() ?? "";
+    const password = body?.password ?? "";
+    if (!token || password.length < 8) {
+      return c.json({ ok: false, error: { code: "INVALID_INPUT", message: "Valid token and password (8+ chars) are required." } }, 400);
+    }
+    const consumed = await consumeEmailToken(c.env.DB, { rawToken: token, purpose: "password_reset" });
+    if (!consumed.ok || !consumed.userId) {
+      return c.json({ ok: false, error: { code: consumed.ok ? "INVALID_TOKEN" : consumed.code, message: "Reset link is invalid or expired." } }, 400);
+    }
+    const { hashPassword } = await import("better-auth/crypto");
+    const hashed = await hashPassword(password);
+    await c.env.DB.batch([
+      c.env.DB
+        .prepare(`UPDATE "account" SET password = ?, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE userId = ? AND providerId = 'credential'`)
+        .bind(hashed, consumed.userId),
+      c.env.DB.prepare(`DELETE FROM "session" WHERE userId = ?`).bind(consumed.userId),
+    ]);
+    return c.json({ ok: true, data: { reset: true } });
+  });
+
+  app.post("/api/auth/verify-email", async (c) => {
+    const body = await c.req.json<{ token?: string }>().catch(() => null);
+    const token = body?.token?.trim() ?? "";
+    if (!token) {
+      return c.json({ ok: false, error: { code: "INVALID_TOKEN", message: "Verification token is required." } }, 400);
+    }
+    const consumed = await consumeEmailToken(c.env.DB, { rawToken: token });
+    if (!consumed.ok) {
+      return c.json({ ok: false, error: { code: consumed.code, message: "Verification link is invalid or expired." } }, 400);
+    }
+    if (consumed.purpose === "account_verify" && consumed.userId) {
+      await c.env.DB
+        .prepare(`UPDATE "user" SET emailVerified = 1, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`)
+        .bind(consumed.userId)
+        .run();
+      return c.json({ ok: true, data: { verified: true, purpose: "account_verify" } });
+    }
+    if (consumed.purpose === "business_verify" && consumed.bakeryId) {
+      await c.env.DB
+        .prepare(`UPDATE bakeries SET business_email_verified = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND LOWER(business_email) = ?`)
+        .bind(consumed.bakeryId, consumed.email)
+        .run();
+      return c.json({ ok: true, data: { verified: true, purpose: "business_verify" } });
+    }
+    return c.json({ ok: false, error: { code: "INVALID_TOKEN", message: "Invalid verification token." } }, 400);
+  });
+
+  app.post("/api/auth/resend-verification", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const token = await createEmailToken(c.env.DB, {
+      userId: actor.user.id,
+      email: actor.user.email,
+      purpose: "account_verify",
+      ttlMinutes: 1440,
+    });
+    const origin = c.env.BETTER_AUTH_URL.replace(/\/$/, "");
+    await sendBakeFlowEmail(c.env, {
+      eventKey: `acc-verify-${crypto.randomUUID()}`,
+      to: actor.user.email,
+      role: "customer",
+      subject: "Verify your BakeFlow email",
+      greeting: `Hi ${actor.user.name},`,
+      heading: "Verify Your Email Address",
+      bodyLines: ["Click the button below to verify your BakeFlow account email address."],
+      actionLabel: "Verify Email",
+      actionUrl: `${origin}/verify-email#${token}`,
+    });
+    return c.json({ ok: true, data: { sent: true } });
+  });
+
+  app.all("/api/auth/*", async (c) => {
     const auth = createAuth(c.env);
-    return auth.handler(c.req.raw);
+    const res = await auth.handler(c.req.raw);
+    if (
+      res.ok &&
+      c.req.method === "POST" &&
+      new URL(c.req.url).pathname === "/api/auth/sign-up/email" &&
+      c.env.SUPER_ADMIN_EMAIL
+    ) {
+      const payload = await res.clone().json<{ user?: { id?: string; email?: string; name?: string } }>().catch(() => null);
+      const userId = payload?.user?.id;
+      const email = payload?.user?.email;
+      const name = payload?.user?.name;
+      if (userId && email) {
+        await sendBakeFlowEmail(c.env, {
+          eventKey: `admin-owner-reg-${userId}`,
+          to: c.env.SUPER_ADMIN_EMAIL,
+          role: "super_admin",
+          subject: `New Bakery Owner Registered: ${name ?? email}`,
+          greeting: "Hello Super Admin,",
+          heading: "New Owner Registration",
+          bodyLines: [`Owner: ${name ?? "N/A"}`, `Email: ${email}`, `User ID: ${userId}`],
+        }).catch(() => {});
+      }
+    }
+    return res;
   });
 
   app.get("/api/me", requireAuth, async (c) => {
@@ -205,6 +352,28 @@ export function createApp() {
     const actor = c.get("actor")!;
     const input = await parseBody(c, CreateBakerySchema);
     const bakery = await createPendingBakery(c.env.DB, actor.user.id, input);
+    await sendBakeFlowEmail(c.env, {
+      eventKey: `owner-welcome-${bakery.id}`,
+      to: actor.user.email,
+      role: "owner",
+      bakeryId: bakery.id,
+      subject: `Welcome to BakeFlow — ${bakery.name} application received`,
+      greeting: `Hi ${actor.user.name},`,
+      heading: "Bakery Application Received",
+      bodyLines: [`Your bakery "${bakery.name}" has been registered and is pending subscription payment and admin approval.`],
+    }).catch(() => {});
+    if (c.env.SUPER_ADMIN_EMAIL) {
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `admin-new-bakery-${bakery.id}`,
+        to: c.env.SUPER_ADMIN_EMAIL,
+        role: "super_admin",
+        bakeryId: bakery.id,
+        subject: `New Bakery Registered: ${bakery.name}`,
+        greeting: "Hello Super Admin,",
+        heading: "New Bakery Application",
+        bodyLines: [`${bakery.name} (${bakery.city}) was registered by ${actor.user.email}.`],
+      }).catch(() => {});
+    }
     c.header("Cache-Control", "no-store");
     return c.json({ data: bakery }, 201);
   });
@@ -356,6 +525,30 @@ export function createApp() {
     const bakery = await requireOwnerBakery(c);
     const input = await parseBody(c, CreateProductSchema);
     const product = await createProductForBakery(c.env.DB, bakery, input);
+    const countRow = await c.env.DB
+      .prepare(`SELECT COUNT(*) AS cnt FROM products WHERE bakery_id = ? AND status = 'active'`)
+      .bind(bakery.id)
+      .first<{ cnt: number }>();
+    const activeCount = Number(countRow?.cnt ?? 0);
+    const planLimit = bakery.plan === "free" ? 5 : bakery.plan === "pro" ? 25 : 9999;
+    if (activeCount >= planLimit - 1 && planLimit < 9999) {
+      const ownerRow = await c.env.DB
+        .prepare(`SELECT COALESCE(b.notification_email, u.email) AS owner_email FROM bakeries b JOIN "user" u ON u.id = b.owner_id WHERE b.id = ?`)
+        .bind(bakery.id)
+        .first<{ owner_email: string }>();
+      if (ownerRow?.owner_email) {
+        await sendBakeFlowEmail(c.env, {
+          eventKey: `product-limit-${bakery.id}-${activeCount}`,
+          to: ownerRow.owner_email,
+          role: "owner",
+          bakeryId: bakery.id,
+          subject: `Product Limit Warning — ${bakery.name}`,
+          greeting: `Hi ${bakery.name},`,
+          heading: "Approaching Plan Product Limit",
+          bodyLines: [`You now have ${activeCount} of ${planLimit} active products on your ${bakery.plan.toUpperCase()} plan.`],
+        }).catch(() => {});
+      }
+    }
     c.header("Cache-Control", "no-store");
     return c.json({ data: product }, 201);
   });
@@ -487,6 +680,25 @@ export function createApp() {
     if (!updated) {
       throw new CatalogNotFoundError("Order not found.");
     }
+    const notifRow = await c.env.DB
+      .prepare(
+        `SELECT COALESCE(b.notification_email, u.email) AS owner_email
+         FROM bakeries b JOIN "user" u ON u.id = b.owner_id WHERE b.id = ?`
+      )
+      .bind(bakery.id)
+      .first<{ owner_email: string }>();
+    if (notifRow?.owner_email) {
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `order-status-${updated.id}-${input.status}`,
+        to: notifRow.owner_email,
+        role: "owner",
+        bakeryId: bakery.id,
+        subject: `Order ${updated.reference} is now ${input.status.toUpperCase()}`,
+        greeting: `Hi ${bakery.name},`,
+        heading: `Order Status Updated: ${input.status.toUpperCase()}`,
+        bodyLines: [`Order ${updated.reference} transitioned to ${input.status}.`],
+      }).catch(() => {});
+    }
     return c.json({ data: updated }, 200);
   });
 
@@ -596,6 +808,51 @@ export function createApp() {
       );
     }
 
+    const orderMeta = await c.env.DB
+      .prepare(
+        `SELECT o.reference, o.guest_name, o.guest_email, b.id AS bakery_id, b.name AS bakery_name,
+                COALESCE(b.notification_email, u.email) AS owner_email
+         FROM orders o
+         JOIN bakeries b ON b.id = o.bakery_id
+         JOIN "user" u ON u.id = b.owner_id
+         WHERE o.id = ?`
+      )
+      .bind(created.orderId)
+      .first<{
+        reference: string;
+        guest_name: string;
+        guest_email: string | null;
+        bakery_id: string;
+        bakery_name: string;
+        owner_email: string;
+      }>();
+    if (orderMeta?.guest_email) {
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `customer-proof-${created.id}`,
+        to: orderMeta.guest_email,
+        role: "customer",
+        bakeryId: orderMeta.bakery_id,
+        subject: `Payment Proof Received: ${orderMeta.reference}`,
+        greeting: `Hi ${orderMeta.guest_name},`,
+        heading: "Payment Proof Uploaded",
+        bodyLines: [
+          `We received your payment proof for order ${orderMeta.reference} (PKR ${created.amount}) at ${orderMeta.bakery_name}.`,
+        ],
+      }).catch(() => {});
+    }
+    if (orderMeta?.owner_email) {
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `owner-proof-${created.id}`,
+        to: orderMeta.owner_email,
+        role: "owner",
+        bakeryId: orderMeta.bakery_id,
+        subject: `Customer Payment Proof: ${orderMeta.reference}`,
+        greeting: `Hi ${orderMeta.bakery_name},`,
+        heading: "Customer Uploaded Payment Proof",
+        bodyLines: [`Order ${orderMeta.reference} has a new payment proof (PKR ${created.amount}) awaiting review.`],
+      }).catch(() => {});
+    }
+
     return c.json({ data: created }, 201);
   });
 
@@ -619,6 +876,25 @@ export function createApp() {
     c.header("Cache-Control", "no-store");
     if (!updated) {
       throw new CatalogNotFoundError("Payment entry not found.");
+    }
+    const orderRow = await c.env.DB
+      .prepare(`SELECT reference, guest_name, guest_email FROM orders WHERE id = ?`)
+      .bind(updated.orderId)
+      .first<{ reference: string; guest_name: string; guest_email: string | null }>();
+    if (orderRow?.guest_email) {
+      const approved = input.action === "verify";
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `customer-payment-${updated.id}-${input.action}`,
+        to: orderRow.guest_email,
+        role: "customer",
+        bakeryId: bakery.id,
+        subject: `Payment ${approved ? "Approved" : "Rejected"}: ${orderRow.reference}`,
+        greeting: `Hi ${orderRow.guest_name},`,
+        heading: `Payment ${approved ? "Approved" : "Rejected"}`,
+        bodyLines: [
+          `Your payment of PKR ${updated.amount} for order ${orderRow.reference} at ${bakery.name} was ${approved ? "verified" : "rejected"}.`,
+        ],
+      }).catch(() => {});
     }
     return c.json({ data: updated }, 200);
   });
@@ -945,6 +1221,45 @@ export function createApp() {
       idempotencyKey,
       input
     );
+    if (!replayed) {
+      const ownerRow = await c.env.DB
+        .prepare(
+          `SELECT b.id, b.name, COALESCE(b.notification_email, u.email) AS owner_email
+           FROM bakeries b JOIN "user" u ON u.id = b.owner_id WHERE b.slug = ?`
+        )
+        .bind(c.req.param("slug"))
+        .first<{ id: string; name: string; owner_email: string }>();
+      if (ownerRow?.owner_email) {
+        await sendBakeFlowEmail(c.env, {
+          eventKey: `owner-new-order-${result.reference}`,
+          to: ownerRow.owner_email,
+          role: "owner",
+          bakeryId: ownerRow.id,
+          subject: `New Order ${result.reference} — ${ownerRow.name}`,
+          greeting: `Hi ${ownerRow.name},`,
+          heading: "New Customer Order Received",
+          bodyLines: [`Order ${result.reference} (Total: PKR ${result.total}) has been placed.`],
+        }).catch(() => {});
+      }
+      const baseOrigin = (c.env.APP_BASE_URL?.trim() || c.env.BETTER_AUTH_URL?.trim() || new URL(c.req.url).origin).replace(/\/$/, "");
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `customer-order-confirm-${result.reference}`,
+        to: input.guestEmail.trim().toLowerCase(),
+        role: "customer",
+        bakeryId: ownerRow?.id ?? null,
+        subject: `Order Confirmed: ${result.reference} — ${ownerRow?.name ?? "BakeFlow"}`,
+        greeting: `Hi ${input.guestName.trim()},`,
+        heading: "Your Order Is Confirmed",
+        bodyLines: [
+          `Bakery: ${ownerRow?.name ?? c.req.param("slug")}`,
+          `Order Number: ${result.reference}`,
+          `Fulfillment: ${input.mode} on ${input.serviceDate} (${input.slot})`,
+          `Total Amount: PKR ${result.total}`,
+        ],
+        actionLabel: "Track Your Order",
+        actionUrl: `${baseOrigin}${result.trackingUrl}`,
+      }).catch(() => {});
+    }
     c.header("Cache-Control", "no-store");
     return c.json({ data: result }, replayed ? 200 : 201);
   });
@@ -977,12 +1292,40 @@ export function createApp() {
       return c.json({ ok: false, error: { code: "FILE_TOO_LARGE", message: "Receipt must be 3 MiB or smaller." } }, 413);
     }
     const key = `subscription-proofs/${bakery.id}/${crypto.randomUUID()}`;
-    await c.env.MEDIA.put(key, await file.arrayBuffer(), {
-      httpMetadata: { contentType: file.type },
-    });
+    
+
+    await putStorageObject(c.env, key, new Uint8Array(await file.arrayBuffer()), file.type);
     const attached = await attachSubscriptionProof(c.env.DB, { bakeryId: bakery.id, proofKey: key });
     if (!attached) {
       return c.json({ ok: false, error: { code: "NOT_FOUND", message: "No subscription payment record found." } }, 404);
+    }
+    if (c.env.SUPER_ADMIN_EMAIL) {
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `admin-sub-proof-${key}`,
+        to: c.env.SUPER_ADMIN_EMAIL,
+        role: "super_admin",
+        bakeryId: bakery.id,
+        subject: `New Subscription Payment Proof: ${bakery.name}`,
+        greeting: "Hello Super Admin,",
+        heading: "Subscription Payment Proof Uploaded",
+        bodyLines: [`${bakery.name} uploaded a subscription payment receipt for review.`],
+      }).catch(() => {});
+    }
+    const subOwnerRow = await c.env.DB
+      .prepare(`SELECT COALESCE(b.notification_email, u.email) AS owner_email FROM bakeries b JOIN "user" u ON u.id = b.owner_id WHERE b.id = ?`)
+      .bind(bakery.id)
+      .first<{ owner_email: string }>();
+    if (subOwnerRow?.owner_email) {
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `owner-sub-proof-${key}`,
+        to: subOwnerRow.owner_email,
+        role: "owner",
+        bakeryId: bakery.id,
+        subject: `Subscription Proof Received — ${bakery.name}`,
+        greeting: `Hi ${bakery.name},`,
+        heading: "Subscription Proof Submitted",
+        bodyLines: ["We received your subscription payment proof. It is now pending admin review."],
+      }).catch(() => {});
     }
     return c.json({ ok: true, data: { proofMediaId: key } }, 201);
   });
@@ -993,7 +1336,7 @@ export function createApp() {
     if (!key) {
       return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Payment proof not found." } }, 404);
     }
-    const obj = await c.env.MEDIA.get(key);
+    const obj = await getStorageObject(c.env, key);
     if (!obj) {
       return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Stored receipt not found." } }, 404);
     }
@@ -1226,6 +1569,46 @@ export function createApp() {
       const statusCode = result.code === "NOT_FOUND" ? 404 : 409;
       return c.json({ ok: false, error: { code: result.code ?? "APPROVAL_FAILED", message: result.message ?? "Could not approve payment." } }, statusCode);
     }
+    if (!result.alreadyApproved) {
+      const ownerRow = await c.env.DB
+        .prepare(
+          `SELECT b.id, b.name, sp.plan, COALESCE(b.notification_email, u.email) AS owner_email
+           FROM subscription_payments sp
+           JOIN bakeries b ON b.id = sp.bakery_id
+           JOIN "user" u ON u.id = b.owner_id
+           WHERE sp.id = ?`
+        )
+        .bind(paymentId)
+        .first<{ id: string; name: string; plan: string; owner_email: string }>();
+      if (ownerRow?.owner_email) {
+        await sendBakeFlowEmail(c.env, {
+          eventKey: `sub-approved-${paymentId}`,
+          to: ownerRow.owner_email,
+          role: "owner",
+          bakeryId: ownerRow.id,
+          subject: `Subscription Approved — ${ownerRow.name}`,
+          greeting: `Hi ${ownerRow.name},`,
+          heading: "Your Subscription Is Active",
+          bodyLines: [`Your ${ownerRow.plan.toUpperCase()} subscription has been approved by BakeFlow Admin. Full dashboard access is now unlocked.`],
+        }).catch(() => {});
+      }
+      if (c.env.SUPER_ADMIN_EMAIL) {
+        await sendBakeFlowEmail(c.env, {
+          eventKey: `admin-sub-approved-${paymentId}`,
+          to: c.env.SUPER_ADMIN_EMAIL,
+          role: "super_admin",
+          bakeryId: ownerRow?.id ?? null,
+          subject: `Subscription Approved: ${ownerRow?.name ?? paymentId}`,
+          greeting: "Hello Super Admin,",
+          heading: "Subscription Payment Approved",
+          bodyLines: [
+            `Bakery: ${ownerRow?.name ?? "Unknown"}`,
+            `Plan: ${ownerRow?.plan?.toUpperCase() ?? "N/A"}`,
+            `Payment ID: ${paymentId}`,
+          ],
+        }).catch(() => {});
+      }
+    }
     return c.json({ ok: true, data: { approved: true, alreadyApproved: Boolean(result.alreadyApproved) } });
   });
 
@@ -1243,7 +1626,299 @@ export function createApp() {
       const statusCode = result.code === "NOT_FOUND" ? 404 : 409;
       return c.json({ ok: false, error: { code: result.code ?? "REJECT_FAILED", message: result.message ?? "Could not reject payment." } }, statusCode);
     }
+    if (c.env.SUPER_ADMIN_EMAIL) {
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `admin-sub-rejected-${paymentId}`,
+        to: c.env.SUPER_ADMIN_EMAIL,
+        role: "super_admin",
+        subject: `Subscription Rejected: ${paymentId}`,
+        greeting: "Hello Super Admin,",
+        heading: "Subscription Payment Rejected",
+        bodyLines: [`Payment ID: ${paymentId}`, `Reason: ${reason}`],
+      }).catch(() => {});
+    }
+    const rejOwnerRow = await c.env.DB
+      .prepare(
+        `SELECT b.id, b.name, COALESCE(b.notification_email, u.email) AS owner_email
+         FROM subscription_payments sp
+         JOIN bakeries b ON b.id = sp.bakery_id
+         JOIN "user" u ON u.id = b.owner_id
+         WHERE sp.id = ?`
+      )
+      .bind(paymentId)
+      .first<{ id: string; name: string; owner_email: string }>();
+    if (rejOwnerRow?.owner_email) {
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `owner-sub-rejected-${paymentId}`,
+        to: rejOwnerRow.owner_email,
+        role: "owner",
+        bakeryId: rejOwnerRow.id,
+        subject: `Subscription Payment Rejected — ${rejOwnerRow.name}`,
+        greeting: `Hi ${rejOwnerRow.name},`,
+        heading: "Subscription Payment Rejected",
+        bodyLines: [`Your subscription payment was rejected. Reason: ${reason}`],
+      }).catch(() => {});
+    }
     return c.json({ ok: true, data: { rejected: true } });
+  });
+
+  app.post("/api/auth/forgot-password", async (c) => {
+    const body = await c.req.json<{ email?: string }>().catch(() => null);
+    const email = body?.email?.trim().toLowerCase() ?? "";
+    if (!isValidEmail(email)) {
+      return c.json({ ok: true, data: { message: "If an account exists for that email, a reset link has been sent." } });
+    }
+    const recent = await c.env.DB
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM email_tokens
+         WHERE email = ? AND purpose = 'password_reset' AND created_at > datetime('now', '-5 minutes')`
+      )
+      .bind(email)
+      .first<{ cnt: number }>();
+    if ((recent?.cnt ?? 0) >= 3) {
+      return c.json({ ok: true, data: { message: "If an account exists for that email, a reset link has been sent." } });
+    }
+    const userRow = await c.env.DB
+      .prepare(`SELECT id, name, email FROM "user" WHERE LOWER(email) = ?`)
+      .bind(email)
+      .first<{ id: string; name: string; email: string }>();
+    if (userRow) {
+      const token = await createEmailToken(c.env.DB, {
+        userId: userRow.id,
+        email: userRow.email,
+        purpose: "password_reset",
+        ttlMinutes: 30,
+      });
+      const origin = (c.env.APP_BASE_URL || c.env.BETTER_AUTH_URL).replace(/\/$/, "");
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `pwd-reset-${crypto.randomUUID()}`,
+        to: userRow.email,
+        role: "customer",
+        subject: "Reset your BakeFlow password",
+        greeting: `Hi ${userRow.name},`,
+        heading: "Password Reset Request",
+        bodyLines: [
+          "We received a request to reset your BakeFlow password. This link expires in 30 minutes and can only be used once.",
+        ],
+        actionLabel: "Reset Password",
+        actionUrl: `${origin}/reset-password#${token}`,
+      });
+    }
+    return c.json({ ok: true, data: { message: "If an account exists for that email, a reset link has been sent." } });
+  });
+
+  app.post("/api/auth/reset-password", async (c) => {
+    const body = await c.req.json<{ token?: string; password?: string }>().catch(() => null);
+    const token = body?.token?.trim() ?? "";
+    const password = body?.password ?? "";
+    if (!token || password.length < 8) {
+      return c.json({ ok: false, error: { code: "INVALID_INPUT", message: "Valid token and password (8+ chars) are required." } }, 400);
+    }
+    const consumed = await consumeEmailToken(c.env.DB, { rawToken: token, purpose: "password_reset" });
+    if (!consumed.ok || !consumed.userId) {
+      return c.json({ ok: false, error: { code: consumed.ok ? "INVALID_TOKEN" : consumed.code, message: "Reset link is invalid or expired." } }, 400);
+    }
+    const { hashPassword } = await import("better-auth/crypto");
+    const hashed = await hashPassword(password);
+    await c.env.DB.batch([
+      c.env.DB
+        .prepare(`UPDATE "account" SET password = ?, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE userId = ? AND providerId = 'credential'`)
+        .bind(hashed, consumed.userId),
+      c.env.DB.prepare(`DELETE FROM "session" WHERE userId = ?`).bind(consumed.userId),
+    ]);
+    return c.json({ ok: true, data: { reset: true } });
+  });
+
+  app.post("/api/auth/verify-email", async (c) => {
+    const body = await c.req.json<{ token?: string }>().catch(() => null);
+    const token = body?.token?.trim() ?? "";
+    if (!token) {
+      return c.json({ ok: false, error: { code: "INVALID_TOKEN", message: "Verification token is required." } }, 400);
+    }
+    const consumed = await consumeEmailToken(c.env.DB, { rawToken: token });
+    if (!consumed.ok) {
+      return c.json({ ok: false, error: { code: consumed.code, message: "Verification link is invalid or expired." } }, 400);
+    }
+    if (consumed.purpose === "account_verify" && consumed.userId) {
+      await c.env.DB
+        .prepare(`UPDATE "user" SET emailVerified = 1, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`)
+        .bind(consumed.userId)
+        .run();
+      return c.json({ ok: true, data: { verified: true, purpose: "account_verify" } });
+    }
+    if (consumed.purpose === "business_verify" && consumed.bakeryId) {
+      await c.env.DB
+        .prepare(`UPDATE bakeries SET business_email_verified = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND LOWER(business_email) = ?`)
+        .bind(consumed.bakeryId, consumed.email)
+        .run();
+      return c.json({ ok: true, data: { verified: true, purpose: "business_verify" } });
+    }
+    return c.json({ ok: false, error: { code: "INVALID_TOKEN", message: "Invalid verification token." } }, 400);
+  });
+
+  app.post("/api/auth/resend-verification", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const token = await createEmailToken(c.env.DB, {
+      userId: actor.user.id,
+      email: actor.user.email,
+      purpose: "account_verify",
+      ttlMinutes: 1440,
+    });
+    const origin = c.env.BETTER_AUTH_URL.replace(/\/$/, "");
+    await sendBakeFlowEmail(c.env, {
+      eventKey: `acc-verify-${crypto.randomUUID()}`,
+      to: actor.user.email,
+      role: "customer",
+      subject: "Verify your BakeFlow email",
+      greeting: `Hi ${actor.user.name},`,
+      heading: "Verify Your Email Address",
+      bodyLines: ["Click the button below to verify your BakeFlow account email address."],
+      actionLabel: "Verify Email",
+      actionUrl: `${origin}/verify-email#${token}`,
+    });
+    return c.json({ ok: true, data: { sent: true } });
+  });
+
+  app.get("/api/owner/email-settings", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    if (!bakery) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Bakery not found." } }, 404);
+    }
+    const row = await c.env.DB
+      .prepare(`SELECT business_email, business_email_verified, business_email_public, notification_email FROM bakeries WHERE id = ?`)
+      .bind(bakery.id)
+      .first<{
+        business_email: string | null;
+        business_email_verified: number;
+        business_email_public: number;
+        notification_email: string | null;
+      }>();
+    return c.json({
+      ok: true,
+      data: {
+        loginEmail: actor.user.email,
+        businessEmail: row?.business_email ?? "",
+        businessEmailVerified: Boolean(row?.business_email_verified),
+        businessEmailPublic: Boolean(row?.business_email_public),
+        notificationEmail: row?.notification_email ?? actor.user.email,
+      },
+    });
+  });
+
+  app.patch("/api/owner/email-settings", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    if (!bakery) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Bakery not found." } }, 404);
+    }
+    const body = await c.req
+      .json<{
+        businessEmail?: string;
+        businessEmailPublic?: boolean;
+        notificationEmail?: string;
+      }>()
+      .catch(() => ({ businessEmail: undefined, businessEmailPublic: undefined, notificationEmail: undefined }));
+    const businessEmail = body.businessEmail?.trim().toLowerCase() ?? "";
+    const notificationEmail = body.notificationEmail?.trim().toLowerCase() ?? actor.user.email;
+    if (businessEmail && !isValidEmail(businessEmail)) {
+      return c.json({ ok: false, error: { code: "INVALID_EMAIL", message: "Enter a valid business email address." } }, 400);
+    }
+    if (!isValidEmail(notificationEmail)) {
+      return c.json({ ok: false, error: { code: "INVALID_EMAIL", message: "Enter a valid notification email address." } }, 400);
+    }
+    const current = await c.env.DB
+      .prepare(`SELECT business_email, business_email_verified FROM bakeries WHERE id = ?`)
+      .bind(bakery.id)
+      .first<{ business_email: string | null; business_email_verified: number }>();
+    const emailChanged = (current?.business_email ?? "") !== businessEmail;
+    const verified = emailChanged ? 0 : (current?.business_email_verified ?? 0);
+
+    await c.env.DB
+      .prepare(
+        `UPDATE bakeries
+         SET business_email = ?, business_email_verified = ?, business_email_public = ?, notification_email = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = ?`
+      )
+      .bind(businessEmail || null, verified, body.businessEmailPublic ? 1 : 0, notificationEmail, bakery.id)
+      .run();
+
+    if (businessEmail && emailChanged) {
+      const token = await createEmailToken(c.env.DB, {
+        userId: actor.user.id,
+        bakeryId: bakery.id,
+        email: businessEmail,
+        purpose: "business_verify",
+        ttlMinutes: 1440,
+      });
+      const origin = (c.env.APP_BASE_URL || c.env.BETTER_AUTH_URL).replace(/\/$/, "");
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `biz-verify-${bakery.id}-${crypto.randomUUID()}`,
+        to: businessEmail,
+        role: "owner",
+        bakeryId: bakery.id,
+        subject: `Verify business email for ${bakery.name}`,
+        greeting: `Hi ${actor.user.name},`,
+        heading: "Verify Your Bakery Business Email",
+        bodyLines: [`Click below to verify ${businessEmail} as the business email for ${bakery.name}.`],
+        actionLabel: "Verify Business Email",
+        actionUrl: `${origin}/verify-email#${token}`,
+      });
+    }
+    return c.json({ ok: true, data: { saved: true, verificationSent: Boolean(businessEmail && emailChanged) } });
+  });
+
+  app.post("/api/owner/email-settings/resend", requireAuth, async (c) => {
+    const actor = c.get("actor")!;
+    const bakery = await findBakeryByOwnerId(c.env.DB, actor.user.id);
+    if (!bakery) {
+      return c.json({ ok: false, error: { code: "NOT_FOUND", message: "Bakery not found." } }, 404);
+    }
+    const row = await c.env.DB
+      .prepare(`SELECT business_email FROM bakeries WHERE id = ?`)
+      .bind(bakery.id)
+      .first<{ business_email: string | null }>();
+    if (!row?.business_email) {
+      return c.json({ ok: false, error: { code: "MISSING_EMAIL", message: "Save a business email first." } }, 400);
+    }
+    const token = await createEmailToken(c.env.DB, {
+      userId: actor.user.id,
+      bakeryId: bakery.id,
+      email: row.business_email,
+      purpose: "business_verify",
+      ttlMinutes: 1440,
+    });
+    const origin = c.env.BETTER_AUTH_URL.replace(/\/$/, "");
+    await sendBakeFlowEmail(c.env, {
+      eventKey: `biz-resend-${bakery.id}-${crypto.randomUUID()}`,
+      to: row.business_email,
+      role: "owner",
+      bakeryId: bakery.id,
+      subject: `Verify business email for ${bakery.name}`,
+      greeting: `Hi ${actor.user.name},`,
+      heading: "Verify Your Bakery Business Email",
+      bodyLines: [`Click below to verify ${row.business_email} for ${bakery.name}.`],
+      actionLabel: "Verify Business Email",
+      actionUrl: `${origin}/verify-email#${token}`,
+    });
+    return c.json({ ok: true, data: { sent: true } });
+  });
+
+  app.post("/api/email/unsubscribe", async (c) => {
+    const body = await c.req.json<{ email?: string }>().catch(() => null);
+    const email = body?.email?.trim().toLowerCase() ?? "";
+    if (!isValidEmail(email)) {
+      return c.json({ ok: false, error: { code: "INVALID_EMAIL", message: "Valid email required." } }, 400);
+    }
+    await c.env.DB
+      .prepare(
+        `INSERT INTO email_preferences (email, promo_opt_in, updated_at)
+         VALUES (?, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+         ON CONFLICT(email) DO UPDATE SET promo_opt_in = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`
+      )
+      .bind(email)
+      .run();
+    return c.json({ ok: true, data: { unsubscribed: true } });
   });
 
   app.all("/api/*", (c) => {
@@ -1349,6 +2024,20 @@ export function createApp() {
       );
     }
 
+    if (c.env.SUPER_ADMIN_EMAIL) {
+      const hourBucket = new Date().toISOString().slice(0, 13);
+      const errMsg = err instanceof Error ? err.message.slice(0, 160) : "Unexpected error";
+      void sendBakeFlowEmail(c.env, {
+        eventKey: `sys-err-${c.req.path}-${hourBucket}`,
+        to: c.env.SUPER_ADMIN_EMAIL,
+        role: "super_admin",
+        subject: `BakeFlow System Error: ${c.req.path}`,
+        greeting: "Hello Super Admin,",
+        heading: "Important System Error",
+        bodyLines: [`Path: ${c.req.method} ${c.req.path}`, `Error: ${errMsg}`],
+      }).catch(() => {});
+    }
+
     return c.json(
       {
         error: {
@@ -1367,4 +2056,43 @@ const app = createApp();
 
 export default {
   fetch: app.fetch,
+  async scheduled(_controller: ScheduledController, env: WorkerBindings) {
+    const expiring = await env.DB
+      .prepare(
+        `SELECT b.id, b.name, b.plan, b.current_period_end, COALESCE(b.notification_email, u.email) AS owner_email
+         FROM bakeries b JOIN "user" u ON u.id = b.owner_id
+         WHERE b.subscription_status = 'active' AND b.current_period_end IS NOT NULL
+           AND b.current_period_end <= datetime('now', '+3 days')`
+      )
+      .all<{ id: string; name: string; plan: string; current_period_end: string; owner_email: string }>();
+
+    for (const row of expiring.results ?? []) {
+      await sendBakeFlowEmail(env, {
+        eventKey: `sub-expiry-${row.id}-${row.current_period_end.slice(0, 10)}`,
+        to: row.owner_email,
+        role: "owner",
+        bakeryId: row.id,
+        subject: `Subscription Expiry Reminder — ${row.name}`,
+        greeting: `Hi ${row.name},`,
+        heading: "Subscription Renewal Reminder",
+        bodyLines: [`Your ${row.plan.toUpperCase()} subscription period ends on ${row.current_period_end.slice(0, 10)}.`],
+      }).catch(() => {});
+    }
+
+    if (env.SUPER_ADMIN_EMAIL) {
+      const counts = await env.DB
+        .prepare(`SELECT COUNT(*) AS bakeries_count FROM bakeries`)
+        .first<{ bakeries_count: number }>();
+      const weekKey = new Date().toISOString().slice(0, 10);
+      await sendBakeFlowEmail(env, {
+        eventKey: `admin-weekly-summary-${weekKey}`,
+        to: env.SUPER_ADMIN_EMAIL,
+        role: "super_admin",
+        subject: `BakeFlow Weekly Platform Summary (${weekKey})`,
+        greeting: "Hello Super Admin,",
+        heading: "Weekly Platform Activity Summary",
+        bodyLines: [`Total registered bakeries: ${counts?.bakeries_count ?? 0}.`],
+      }).catch(() => {});
+    }
+  },
 } satisfies ExportedHandler<WorkerBindings>;

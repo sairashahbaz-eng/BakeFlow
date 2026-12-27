@@ -39,6 +39,7 @@ export function createTestD1(): { db: D1Database; sqlite: DatabaseSync } {
   const subApprovalSql = readFileSync(resolve(migrationsDir, "0009_subscription_approval.sql"), "utf8");
   const subLifecycleSql = readFileSync(resolve(migrationsDir, "0010_subscription_lifecycle.sql"), "utf8");
   const subProofSql = readFileSync(resolve(migrationsDir, "0011_subscription_proof.sql"), "utf8");
+  const emailsSql = readFileSync(resolve(migrationsDir, "0012_emails.sql"), "utf8");
   sqlite.exec(authSql);
   sqlite.exec(adminsSql);
   sqlite.exec(bakeriesSql);
@@ -50,6 +51,7 @@ export function createTestD1(): { db: D1Database; sqlite: DatabaseSync } {
   sqlite.exec(subApprovalSql);
   sqlite.exec(subLifecycleSql);
   sqlite.exec(subProofSql);
+  sqlite.exec(emailsSql);
 
   function createStatement(sqlText: string, boundParams: unknown[] = []): D1PreparedStatement {
     const runAll = () => {

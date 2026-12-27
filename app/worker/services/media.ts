@@ -1,3 +1,4 @@
+import { deleteStorageObject, getStorageObject, putStorageObject } from "./storage.ts";
 import type { OwnerBakeryRecord } from "../../shared/bakery.ts";
 import {
   MAX_IMAGE_BYTES,
@@ -158,11 +159,9 @@ export async function uploadOwnerMedia(
   const createdAt = new Date().toISOString();
   const caption = (input.caption ?? "").trim().slice(0, 140);
 
-  await env.MEDIA.put(objectKey, rawBytes, {
-    httpMetadata: {
-      contentType: mime,
-    },
-  });
+  
+
+  await putStorageObject(env, objectKey, rawBytes, mime);
 
   try {
     return await insertMediaRow(env.DB, {
@@ -177,7 +176,7 @@ export async function uploadOwnerMedia(
     });
   } catch (err) {
     // R2 and D1 do not share a transaction; clean up the new unreferenced R2 object.
-    await env.MEDIA.delete(objectKey).catch(() => {});
+    await deleteStorageObject(env, objectKey).catch(() => {});
     throw err;
   }
 }
@@ -188,7 +187,7 @@ export async function streamAuthorizedMedia(
   media: MediaRecord,
   cacheControl: string
 ): Promise<Response> {
-  const object = await env.MEDIA.get(media.objectKey);
+  const object = await getStorageObject(env, media.objectKey);
   if (!object) {
     return Response.json(
       {
@@ -203,7 +202,9 @@ export async function streamAuthorizedMedia(
 
   const headers = new Headers();
   headers.set("Content-Type", media.mime);
-  headers.set("Content-Length", String(object.size));
+  if (object.size >= 0) {
+    headers.set("Content-Length", String(object.size));
+  }
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Cache-Control", cacheControl);
 
@@ -231,7 +232,7 @@ export async function removeOwnerMedia(
     return false;
   }
 
-  await env.MEDIA.delete(deleted.objectKey).catch(() => {});
+  await deleteStorageObject(env, deleted.objectKey).catch(() => {});
   return true;
 }
 

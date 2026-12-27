@@ -1,3 +1,4 @@
+import { deleteStorageObject, putStorageObject } from "../services/storage.ts";
 import type { OwnerBakeryRecord } from "../../shared/bakery.ts";
 import { MAX_IMAGE_BYTES } from "../../shared/catalog.ts";
 import type { PaymentEntryStatus, PaymentProofMethod, PaymentRecord } from "../../shared/payments.ts";
@@ -134,7 +135,7 @@ export async function submitGuestPaymentProof(
   const objectKey = `bakeries/${order.bakery_id}/payment_proof/${mediaId}.${ext}`;
   const now = new Date().toISOString();
 
-  await env.MEDIA.put(objectKey, bytes, { httpMetadata: { contentType: mime } });
+  await putStorageObject(env, objectKey, bytes, mime);
   try {
     await insertMediaRow(env.DB, {
       id: mediaId,
@@ -177,7 +178,7 @@ export async function submitGuestPaymentProof(
       createdAt: now,
     };
   } catch (err) {
-    await env.MEDIA.delete(objectKey).catch(() => {});
+    await deleteStorageObject(env, objectKey).catch(() => {});
     throw err;
   }
 }

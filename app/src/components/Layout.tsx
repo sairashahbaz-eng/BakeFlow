@@ -175,6 +175,9 @@ export function Layout({ children }: LayoutProps) {
             <NavLink to="/dashboard/reports" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
               Reports
             </NavLink>
+            <NavLink to="/dashboard/email" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+              Email Settings
+            </NavLink>
             {me.role === "admin" && (
               <NavLink to="/admin" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
                 Admin

@@ -19,6 +19,10 @@ import { RegisterPage } from "./pages/RegisterPage.tsx";
 import { RequestTrackPage } from "./pages/RequestTrackPage.tsx";
 import { SetupPage } from "./pages/SetupPage.tsx";
 import { DemoCheckoutPage } from "./pages/DemoCheckoutPage.tsx";
+import { ForgotPasswordPage } from "./pages/ForgotPasswordPage.tsx";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage.tsx";
+import { VerifyEmailPage } from "./pages/VerifyEmailPage.tsx";
+import { EmailSettingsPage } from "./pages/EmailSettingsPage.tsx";
 import { StorefrontPage } from "./pages/StorefrontPage.tsx";
 import { TrackOrderPage } from "./pages/TrackOrderPage.tsx";
 
@@ -39,7 +43,11 @@ export function App() {
             <Route path="/dashboard/reports" element={<OwnerReportsPage />} />
             <Route path="/dashboard/requests" element={<OwnerRequestsPage />} />
             <Route path="/setup" element={<SetupPage />} />
+            <Route path="/dashboard/email" element={<EmailSettingsPage />} />
             <Route path="/checkout/demo" element={<DemoCheckoutPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/store/:slug" element={<StorefrontPage />} />
             <Route path="/store/:slug/products/:id" element={<ProductDetailPage />} />

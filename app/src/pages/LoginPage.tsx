@@ -126,6 +126,15 @@ export function LoginPage() {
                 {errors.password}
               </p>
             )}
+            <div style={{ marginTop: "6px", textAlign: "right" }}>
+              <Link
+                to="/forgot-password"
+                className="bf-link"
+                style={{ fontSize: "0.9rem", fontWeight: 500, display: "inline-block", padding: "4px 0" }}
+              >
+                Forgot Password?
+              </Link>
+            </div>
           </div>
 
           {serverError && (

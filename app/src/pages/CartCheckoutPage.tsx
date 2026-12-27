@@ -12,6 +12,7 @@ import {
 } from "../../shared/orders.ts";
 import { formatPkr } from "../../shared/plans.ts";
 import { StorefrontLayout } from "../components/StorefrontLayout.tsx";
+import { useAuth } from "../lib/auth-hook.ts";
 import {
   ApiRequestError,
   fetchPublicStoreBySlug,
@@ -96,7 +97,9 @@ export function CartCheckoutPage() {
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [cart, setCart] = useState<CartItem[]>(() => readStoreCart(slug));
 
+  const { me } = useAuth();
   const [guestName, setGuestName] = useState("");
+  const [guestEmail, setGuestEmail] = useState(() => me?.user.email ?? "");
   const [phone, setPhone] = useState("");
   const [mode, setMode] = useState<FulfillmentMode>("delivery");
   const [areaId, setAreaId] = useState("");
@@ -203,6 +206,7 @@ export function CartCheckoutPage() {
 
     const payload = {
       guestName,
+      guestEmail,
       phone,
       items: cart.map((c) => ({
         variantId: c.variantId,
@@ -424,6 +428,28 @@ export function CartCheckoutPage() {
 
                   {fieldErrors.guestName && (
                     <p className="bf-field-error">{fieldErrors.guestName}</p>
+                  )}
+                </div>
+
+                <div className="bf-field">
+                  <label htmlFor="guest-email" className="bf-label">
+                    Customer email
+                  </label>
+
+                  <input
+                    id="guest-email"
+                    type="email"
+                    required
+                    className="bf-input"
+                    style={inputStyle}
+                    placeholder="you@example.com"
+                    value={guestEmail}
+                    disabled={submitting}
+                    onChange={(e) => setGuestEmail(e.target.value)}
+                  />
+
+                  {fieldErrors.guestEmail && (
+                    <p className="bf-field-error">{fieldErrors.guestEmail}</p>
                   )}
                 </div>
 

@@ -58,6 +58,11 @@ export const CheckoutRequestSchema = z
       .trim()
       .min(2, "Enter your full name (at least 2 characters).")
       .max(80, "Name must be 80 characters or fewer."),
+    guestEmail: z
+      .string()
+      .trim()
+      .email("Enter a valid email address.")
+      .max(120, "Email must be 120 characters or fewer."),
     phone: z
       .string()
       .trim()

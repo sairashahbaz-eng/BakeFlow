@@ -802,3 +802,54 @@ export async function uploadSubscriptionProof(file: File): Promise<{ proofMediaI
   }
   return json.data;
 }
+
+export interface OwnerEmailSettings {
+  loginEmail: string;
+  businessEmail: string;
+  businessEmailVerified: boolean;
+  businessEmailPublic: boolean;
+  notificationEmail: string;
+}
+
+export async function requestPasswordReset(email: string): Promise<{ message: string }> {
+  return requestJson("/api/auth/forgot-password", {
+    method: "POST",
+    body: { email },
+  });
+}
+
+export async function resetPasswordWithToken(input: {
+  token: string;
+  password: string;
+}): Promise<{ reset: boolean }> {
+  return requestJson("/api/auth/reset-password", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export async function verifyEmailWithToken(token: string): Promise<{ verified: boolean; purpose: string }> {
+  return requestJson("/api/auth/verify-email", {
+    method: "POST",
+    body: { token },
+  });
+}
+
+export async function fetchOwnerEmailSettings(): Promise<OwnerEmailSettings> {
+  return requestJson("/api/owner/email-settings");
+}
+
+export async function updateOwnerEmailSettings(input: {
+  businessEmail: string;
+  businessEmailPublic: boolean;
+  notificationEmail: string;
+}): Promise<{ saved: boolean; verificationSent: boolean }> {
+  return requestJson("/api/owner/email-settings", {
+    method: "PATCH",
+    body: input,
+  });
+}
+
+export async function resendBusinessEmailVerification(): Promise<{ sent: boolean }> {
+  return requestJson("/api/owner/email-settings/resend", { method: "POST" });
+}

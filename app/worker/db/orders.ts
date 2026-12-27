@@ -238,15 +238,16 @@ export async function createGuestOrder(
   const statements: D1PreparedStatement[] = [
     env.DB.prepare(
       `INSERT INTO orders (
-        id, bakery_id, reference, guest_name, phone, mode, area_name, address,
+        id, bakery_id, reference, guest_name, guest_email, phone, mode, area_name, address,
         service_date, slot, total, delivery_fee, advance, method, status,
         token_hash, retry_hash, payload_hash, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', ?, ?, ?, ?)`
     ).bind(
       orderId,
       bakery.id,
       reference,
       input.guestName.trim(),
+      input.guestEmail.trim().toLowerCase(),
       input.phone.trim(),
       input.mode,
       areaName,
