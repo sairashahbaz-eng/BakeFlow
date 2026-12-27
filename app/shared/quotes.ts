@@ -19,6 +19,11 @@ const PAKISTANI_PHONE_REGEX = /^(?:\+92|0)?3\d{2}[- ]?\d{7}$/;
 export const CreateCustomRequestSchema = z
   .object({
     guestName: z.string().trim().min(2, "Enter your full name.").max(80),
+    guestEmail: z
+      .string()
+      .trim()
+      .email("Enter a valid email address.")
+      .max(120, "Email must be 120 characters or fewer."),
     phone: z
       .string()
       .trim()

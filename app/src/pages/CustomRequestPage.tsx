@@ -7,6 +7,7 @@ import {
   type ServiceSlot,
 } from "../../shared/orders.ts";
 import { getPlanLimits } from "../../shared/plans.ts";
+import { useAuth } from "../lib/auth-hook.ts";
 import { StorefrontLayout } from "../components/StorefrontLayout.tsx";
 import {
   ApiRequestError,
@@ -26,7 +27,9 @@ export function CustomRequestPage() {
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [cart, setCart] = useState<CartItem[]>(() => readStoreCart(slug));
 
+  const { me } = useAuth();
   const [guestName, setGuestName] = useState("");
+  const [guestEmail, setGuestEmail] = useState(() => me?.user.email ?? "");
   const [phone, setPhone] = useState("");
   const [occasion, setOccasion] = useState("");
   const [weight, setWeight] = useState("3 lb");
@@ -108,6 +111,7 @@ export function CustomRequestPage() {
     try {
       const form = new FormData();
       form.append("guestName", guestName);
+      form.append("guestEmail", guestEmail);
       form.append("phone", phone);
       form.append("occasion", occasion);
       form.append("weight", weight);
@@ -212,6 +216,21 @@ export function CustomRequestPage() {
                   placeholder="03001234567"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="bf-field">
+                <label htmlFor="req-email" className="bf-label">
+                  Customer email
+                </label>
+                <input
+                  id="req-email"
+                  type="email"
+                  className="bf-input"
+                  placeholder="you@example.com"
+                  value={guestEmail}
+                  onChange={(e) => setGuestEmail(e.target.value)}
+                  disabled={submitting}
                   required
                 />
               </div>

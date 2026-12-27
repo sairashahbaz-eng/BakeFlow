@@ -158,16 +158,17 @@ export async function createCustomRequest(
   try {
     await env.DB.prepare(
       `INSERT INTO requests (
-        id, bakery_id, token_hash, guest_name, phone, occasion, weight, flavor,
+        id, bakery_id, token_hash, guest_name, guest_email, phone, occasion, weight, flavor,
         shape, frosting, message, budget, notes, media_id, service_date, slot,
         mode, address, area_id, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`
     )
       .bind(
         requestId,
         bakery.id,
         tokenHash,
         input.guestName,
+        input.guestEmail.trim().toLowerCase(),
         input.phone,
         input.occasion,
         input.weight,

@@ -935,6 +935,28 @@ export function createApp() {
     if (!updated) {
       throw new CatalogNotFoundError("Custom request not found.");
     }
+    const reqRow = await c.env.DB
+      .prepare(`SELECT guest_name, guest_email FROM requests WHERE id = ?`)
+      .bind(c.req.param("id"))
+      .first<{ guest_name: string; guest_email: string | null }>();
+    if (reqRow?.guest_email) {
+      const baseOrigin = (c.env.APP_BASE_URL?.trim() || c.env.BETTER_AUTH_URL?.trim() || new URL(c.req.url).origin).replace(/\/$/, "");
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `customer-quote-${c.req.param("id")}`,
+        to: reqRow.guest_email,
+        role: "customer",
+        bakeryId: bakery.id,
+        subject: `Quotation Ready from ${bakery.name}`,
+        greeting: `Hi ${reqRow.guest_name},`,
+        heading: "Your Custom Cake Quotation",
+        bodyLines: [
+          `${bakery.name} has sent a quotation of PKR ${input.total} (Advance: PKR ${input.advance}).`,
+          `Valid until: ${input.expiresAt}`,
+        ],
+        actionLabel: "Accept or Reject Quote",
+        actionUrl: `${baseOrigin}/demos`,
+      }).catch(() => {});
+    }
     return c.json({ data: updated }, 201);
   });
 
@@ -961,6 +983,7 @@ export function createApp() {
 
     const rawPayload = {
       guestName: String(formData.get("guestName") ?? ""),
+      guestEmail: String(formData.get("guestEmail") ?? ""),
       phone: String(formData.get("phone") ?? ""),
       occasion: String(formData.get("occasion") ?? ""),
       weight: String(formData.get("weight") ?? ""),
@@ -995,6 +1018,46 @@ export function createApp() {
       parsed.data,
       photoFile
     );
+    const baseOrigin = (c.env.APP_BASE_URL?.trim() || c.env.BETTER_AUTH_URL?.trim() || new URL(c.req.url).origin).replace(/\/$/, "");
+    const ownerRow = await c.env.DB
+      .prepare(
+        `SELECT b.id, b.name, COALESCE(b.notification_email, u.email) AS owner_email
+         FROM bakeries b JOIN "user" u ON u.id = b.owner_id WHERE b.slug = ?`
+      )
+      .bind(c.req.param("slug"))
+      .first<{ id: string; name: string; owner_email: string }>();
+    const reqRef = result.requestUrl.slice(-12);
+    await sendBakeFlowEmail(c.env, {
+      eventKey: `customer-custom-req-${reqRef}`,
+      to: parsed.data.guestEmail.trim().toLowerCase(),
+      role: "customer",
+      bakeryId: ownerRow?.id ?? null,
+      subject: `Custom Request Received — ${ownerRow?.name ?? "BakeFlow"}`,
+      greeting: `Hi ${parsed.data.guestName.trim()},`,
+      heading: "Custom Order Request Submitted",
+      bodyLines: [
+        `Bakery: ${ownerRow?.name ?? c.req.param("slug")}`,
+        `Occasion: ${parsed.data.occasion} (${parsed.data.weight}, ${parsed.data.flavor})`,
+      ],
+      actionLabel: "View Request Status",
+      actionUrl: `${baseOrigin}${result.requestUrl}`,
+    }).catch(() => {});
+    if (ownerRow?.owner_email) {
+      await sendBakeFlowEmail(c.env, {
+        eventKey: `owner-custom-req-${reqRef}`,
+        to: ownerRow.owner_email,
+        role: "owner",
+        bakeryId: ownerRow.id,
+        subject: `New Custom Cake Request — ${ownerRow.name}`,
+        greeting: `Hi ${ownerRow.name},`,
+        heading: "New Custom Order Request",
+        bodyLines: [
+          `Customer: ${parsed.data.guestName.trim()}`,
+          `Occasion: ${parsed.data.occasion} (${parsed.data.weight}, ${parsed.data.flavor})`,
+        ],
+      }).catch(() => {});
+    }
+
     c.header("Cache-Control", "no-store");
     return c.json({ data: result }, 201);
   });
