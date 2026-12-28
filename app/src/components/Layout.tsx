@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Globe, Mail, MapPin, Sparkles } from "lucide-react";
 import { fetchOwnerOrders, fetchOwnerProducts } from "../lib/api.ts";
 import { useAuth } from "../lib/auth-hook.ts";
 import { BakeFlowLogo } from "./BakeFlowLogo.tsx";
@@ -20,6 +21,7 @@ export function Layout({ children }: LayoutProps) {
   const { me, loading, signOut } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const isHome = pathname === "/";
   const [announceIdx, setAnnounceIdx] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchItems, setSearchItems] = useState<Array<{ label: string; sub: string; to: string }>>([]);
@@ -210,7 +212,10 @@ export function Layout({ children }: LayoutProps) {
   return (
     <div className="bf-shell">
       <div className="bf-announce-bar" aria-live="polite">
-        {ANNOUNCEMENTS[announceIdx]}
+        <span className="bf-announce-inner">
+          <Sparkles size={14} aria-hidden="true" />
+          <span>{ANNOUNCEMENTS[announceIdx]}</span>
+        </span>
       </div>
       <a className="skip-link" href="#main-content">
         Skip to main content
@@ -267,11 +272,18 @@ export function Layout({ children }: LayoutProps) {
         </div>
       </header>
 
-      <main id="main-content" className="bf-main">
-        <div className="bf-container">{children}</div>
+      <main
+        id="main-content"
+        className={isHome ? "bf-main bf-main-flush" : "bf-main"}
+      >
+        {isHome ? children : <div className="bf-container">{children}</div>}
       </main>
 
-      <footer className="bf-rich-footer">
+      <footer
+        className={
+          isHome ? "bf-rich-footer bf-footer-flush" : "bf-rich-footer"
+        }
+      >
         <div className="bf-container bf-footer-grid">
           <div>
             <BakeFlowLogo size="md" inverted />
@@ -284,15 +296,25 @@ export function Layout({ children }: LayoutProps) {
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "6px", fontSize: "0.9rem" }}>
               <li><NavLink to="/">Home</NavLink></li>
               <li><NavLink to="/demos">Demo bakeries</NavLink></li>
+              <li><NavLink to="/track">Track Order</NavLink></li>
               <li><NavLink to="/login">Owner login</NavLink></li>
               <li><NavLink to="/register">Create bakery</NavLink></li>
             </ul>
           </div>
           <div>
             <h3 style={{ color: "#ffffff", margin: "0 0 10px", fontSize: "1rem" }}>Contact &amp; Social</h3>
-            <p style={{ margin: "0 0 6px", fontSize: "0.9rem" }}>hello@bakeflow.local</p>
-            <p style={{ margin: "0 0 6px", fontSize: "0.9rem" }}>Karachi &bull; Lahore &bull; Islamabad</p>
-            <p style={{ margin: 0, fontSize: "0.85rem", opacity: 0.8 }}>Instagram &bull; Facebook &bull; WhatsApp</p>
+            <p className="bf-footer-meta">
+              <Mail size={15} aria-hidden="true" />
+              <span>hello@bakeflow.local</span>
+            </p>
+            <p className="bf-footer-meta">
+              <MapPin size={15} aria-hidden="true" />
+              <span>Karachi &bull; Lahore &bull; Islamabad</span>
+            </p>
+            <p className="bf-footer-meta" style={{ opacity: 0.85 }}>
+              <Globe size={15} aria-hidden="true" />
+              <span>Instagram &bull; Facebook &bull; WhatsApp</span>
+            </p>
           </div>
         </div>
       </footer>

@@ -239,6 +239,7 @@ describe("Phase 06 Guest cart & retry-safe checkout (T09, T10, T11)", () => {
         },
         body: JSON.stringify({
           guestName: "Demo Guest",
+          guestEmail: "demo@bakeflow.local",
           phone: "03001234567",
           items: [{ variantId, quantity: 1 }],
           mode: "delivery",
@@ -280,6 +281,7 @@ describe("Phase 06 Guest cart & retry-safe checkout (T09, T10, T11)", () => {
         },
         body: JSON.stringify({
           guestName: "Demo Guest",
+          guestEmail: "demo@bakeflow.local",
           phone: "03001234567",
           items: [{ variantId, quantity: 1 }],
           mode: "pickup",
@@ -322,6 +324,7 @@ describe("Phase 06 Guest cart & retry-safe checkout (T09, T10, T11)", () => {
         },
         body: JSON.stringify({
           guestName: "Demo Guest",
+          guestEmail: "demo@bakeflow.local",
           phone: "03001234567",
           items: [{ variantId, quantity: 1 }],
           mode: "delivery",
@@ -347,6 +350,7 @@ describe("Phase 06 Guest cart & retry-safe checkout (T09, T10, T11)", () => {
         },
         body: JSON.stringify({
           guestName: "Demo Guest",
+          guestEmail: "demo@bakeflow.local",
           phone: "03001234567",
           items: [{ variantId, quantity: 1 }],
           mode: "pickup",
@@ -369,6 +373,7 @@ describe("Phase 06 Guest cart & retry-safe checkout (T09, T10, T11)", () => {
         },
         body: JSON.stringify({
           guestName: "Demo Guest",
+          guestEmail: "demo@bakeflow.local",
           phone: "03001234567",
           items: [{ variantId, quantity: 1 }],
           mode: "delivery",
@@ -396,6 +401,7 @@ describe("Phase 06 Guest cart & retry-safe checkout (T09, T10, T11)", () => {
 
     const payload = {
       guestName: "Demo Guest",
+          guestEmail: "demo@bakeflow.local",
       phone: "03001234567",
       items: [{ variantId, quantity: 1 }],
       mode: "delivery",

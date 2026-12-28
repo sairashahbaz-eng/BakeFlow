@@ -146,6 +146,7 @@ describe("Phase 09 Manual receipts, deposits, and cash collection (T16, T17)", (
 
     const form = new FormData();
     form.append("guestName", "Custom Guest");
+    form.append("guestEmail", "guest@bakeflow.local");
     form.append("phone", "03005556666");
     form.append("occasion", "Anniversary");
     form.append("weight", "3 lb");

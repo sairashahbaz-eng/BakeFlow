@@ -285,6 +285,7 @@ describe("Phase 10 Reports, reconciliation, downgrade, and suspension (T18, T19)
         },
         body: JSON.stringify({
           guestName: "Guest One",
+          guestEmail: "guest1@bakeflow.local",
           phone: "03001112222",
           items: [{ variantId, quantity: 1 }],
           mode: "delivery",
@@ -342,6 +343,7 @@ describe("Phase 10 Reports, reconciliation, downgrade, and suspension (T18, T19)
     // Order 2: Custom quote 5100 (2550 transfer + 2550 cash)
     const brief = new FormData();
     brief.append("guestName", "Guest Two");
+    brief.append("guestEmail", "guest2@bakeflow.local");
     brief.append("phone", "03003334444");
     brief.append("occasion", "Birthday");
     brief.append("weight", "3 lb");
@@ -614,6 +616,7 @@ describe("Phase 10 Reports, reconciliation, downgrade, and suspension (T18, T19)
               },
               body: JSON.stringify({
                 guestName: "T19 Guest",
+                guestEmail: "t19@bakeflow.local",
                 phone: "03005551234",
                 items: [{ variantId, quantity: 1 }],
                 mode: "pickup",

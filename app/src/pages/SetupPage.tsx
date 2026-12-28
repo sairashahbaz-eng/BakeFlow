@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   CreateBakerySchema,
   UpdateOwnerStoreSchema,
@@ -55,7 +55,11 @@ export function SetupPage() {
     text: string;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<"pro" | "premium">("pro");
+  const [searchParams] = useSearchParams();
+  const initialPlanParam = searchParams.get("plan")?.toLowerCase();
+  const [selectedPlan, setSelectedPlan] = useState<"pro" | "premium">(
+    initialPlanParam === "premium" ? "premium" : "pro"
+  );
   const [subPayments, setSubPayments] = useState<SubscriptionPaymentItem[]>([]);
   const navigate = useNavigate();
 

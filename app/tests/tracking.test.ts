@@ -191,6 +191,7 @@ describe("Phase 07 Owner queue & private tracking (T12, T13)", () => {
         },
         body: JSON.stringify({
           guestName: "Private Customer",
+          guestEmail: "private@bakeflow.local",
           phone: "03009998888",
           items: [{ variantId, quantity: 1 }],
           mode: "pickup",

@@ -40,6 +40,8 @@ export function createTestD1(): { db: D1Database; sqlite: DatabaseSync } {
   const subLifecycleSql = readFileSync(resolve(migrationsDir, "0010_subscription_lifecycle.sql"), "utf8");
   const subProofSql = readFileSync(resolve(migrationsDir, "0011_subscription_proof.sql"), "utf8");
   const emailsSql = readFileSync(resolve(migrationsDir, "0012_emails.sql"), "utf8");
+  const orderGuestEmailSql = readFileSync(resolve(migrationsDir, "0013_order_guest_email.sql"), "utf8");
+  const requestGuestEmailSql = readFileSync(resolve(migrationsDir, "0014_request_guest_email.sql"), "utf8");
   sqlite.exec(authSql);
   sqlite.exec(adminsSql);
   sqlite.exec(bakeriesSql);
@@ -52,6 +54,8 @@ export function createTestD1(): { db: D1Database; sqlite: DatabaseSync } {
   sqlite.exec(subLifecycleSql);
   sqlite.exec(subProofSql);
   sqlite.exec(emailsSql);
+  sqlite.exec(orderGuestEmailSql);
+  sqlite.exec(requestGuestEmailSql);
 
   function createStatement(sqlText: string, boundParams: unknown[] = []): D1PreparedStatement {
     const runAll = () => {

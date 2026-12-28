@@ -527,7 +527,7 @@ export function createApp() {
     const input = await parseBody(c, CreateProductSchema);
     const product = await createProductForBakery(c.env.DB, bakery, input);
     const countRow = await c.env.DB
-      .prepare(`SELECT COUNT(*) AS cnt FROM products WHERE bakery_id = ? AND status = 'active'`)
+      .prepare(`SELECT COUNT(*) AS cnt FROM products WHERE bakery_id = ? AND active = 1`)
       .bind(bakery.id)
       .first<{ cnt: number }>();
     const activeCount = Number(countRow?.cnt ?? 0);
@@ -941,12 +941,6 @@ export function createApp() {
       .bind(c.req.param("id"))
       .first<{ guest_name: string; guest_email: string | null }>();
     if (reqRow?.guest_email) {
-      const rawToken = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "");
-      const tokenHash = await sha256Hex(rawToken);
-      await c.env.DB
-        .prepare(`UPDATE requests SET token_hash = ? WHERE id = ?`)
-        .bind(tokenHash, c.req.param("id"))
-        .run();
       const baseOrigin = (c.env.APP_BASE_URL?.trim() || c.env.BETTER_AUTH_URL?.trim() || new URL(c.req.url).origin).replace(/\/$/, "");
       await sendBakeFlowEmail(c.env, {
         eventKey: `customer-quote-${c.req.param("id")}`,
@@ -961,7 +955,7 @@ export function createApp() {
           `Valid until: ${input.expiresAt}`,
         ],
         actionLabel: "Accept or Reject Quote",
-        actionUrl: `${baseOrigin}/request#${rawToken}`,
+        actionUrl: `${baseOrigin}/demos`,
       }).catch(() => {});
     }
     return c.json({ data: updated }, 201);

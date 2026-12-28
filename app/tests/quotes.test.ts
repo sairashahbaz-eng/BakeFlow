@@ -198,6 +198,7 @@ describe("Phase 08 Custom requests & quote conversion (T14, T15)", () => {
   function buildBriefForm() {
     const form = new FormData();
     form.append("guestName", "Custom Guest");
+    form.append("guestEmail", "guest@bakeflow.local");
     form.append("phone", "03005556666");
     form.append("occasion", "Birthday");
     form.append("weight", "3 lb");

@@ -66,6 +66,7 @@ describe('Phase 11 Integration & Batch Rollback (T20)', () => {
         },
         body: JSON.stringify({
           guestName: 'T20 Guest',
+          guestEmail: 't20@bakeflow.local',
           phone: '03001234567',
           items: [{ variantId: 'var-1', quantity: 1 }],
           mode: 'delivery',

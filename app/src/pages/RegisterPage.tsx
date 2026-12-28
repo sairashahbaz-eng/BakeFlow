@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { authClient } from "../lib/auth-client.ts";
 import { useAuth } from "../lib/auth-hook.ts";
 import { BakeFlowLogo } from "../components/BakeFlowLogo.tsx";
+
+const VALID_PLANS = new Set(["free", "pro", "premium"]);
 
 interface RegisterErrors {
   name?: string;
@@ -13,6 +15,9 @@ interface RegisterErrors {
 export function RegisterPage() {
   const { refreshMe } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const rawPlan = searchParams.get("plan")?.toLowerCase() ?? "";
+  const selectedPlan = VALID_PLANS.has(rawPlan) ? rawPlan : null;
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -55,7 +60,13 @@ export function RegisterPage() {
       }
 
       await refreshMe();
-      navigate("/dashboard");
+      navigate(
+        selectedPlan && selectedPlan !== "free"
+          ? `/setup?plan=${encodeURIComponent(selectedPlan)}`
+          : selectedPlan === "free"
+            ? "/setup"
+            : "/dashboard"
+      );
     } catch (err) {
       setServerError(
         err instanceof Error ? err.message : "Could not create account right now."
@@ -81,9 +92,14 @@ export function RegisterPage() {
         </h1>
 
         <p className="bf-hint">
-          Public registration always creates a bakery owner account. Bakery slug setup
-          continues in Phase 03.
+          Public registration creates a bakery owner account. After signing up, you can set up your store profile and launch right away.
         </p>
+
+        {selectedPlan && (
+          <div className="bf-badge" style={{ marginBottom: "12px" }}>
+            Selected plan: {selectedPlan.toUpperCase()}
+          </div>
+        )}
 
         <form className="bf-form" onSubmit={(e) => void handleSubmit(e)} noValidate>
           <div className="bf-field">
