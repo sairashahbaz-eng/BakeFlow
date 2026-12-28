@@ -1325,7 +1325,7 @@ a {
 .bf-story-canvas-track {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 3;
   pointer-events: none !important;
 }
 
@@ -1475,7 +1475,7 @@ a {
 /* 5 Vivid Alternating Editorial Color Bands */
 .bf-story-bands {
   position: relative;
-  z-index: 4;
+  z-index: 1;
 }
 
 .bf-story-band {
