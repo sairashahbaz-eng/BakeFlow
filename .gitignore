@@ -16,3 +16,7 @@ dist/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Local BakeFlow backups - never commit
+/BakeFlow-SAFE-BACKUP-20261220-174649/
+/app/..BakeFlow-SAFE-BACKUP-20261220-174649/

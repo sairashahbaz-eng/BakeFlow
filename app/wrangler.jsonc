@@ -5,6 +5,7 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "bakeflow-app",
+	"workers_dev": true,
 	"main": "worker/index.ts",
 	"compatibility_date": "2026-12-08",
 	"compatibility_flags": ["nodejs_compat"],
@@ -18,12 +19,6 @@
 			"database_name": "bakeflow-demo",
 			"database_id": "00000000-0000-0000-0000-000000000000",
 			"migrations_dir": "migrations"
-		}
-	],
-	"r2_buckets": [
-		{
-			"binding": "MEDIA",
-			"bucket_name": "bakeflow-demo-media"
 		}
 	],
 	"observability": {

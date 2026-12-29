@@ -153,41 +153,47 @@ export function Layout({ children }: LayoutProps) {
           </div>
 
           <nav className="bf-dash-nav">
-            <NavLink to="/dashboard" end className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-              Dashboard
-            </NavLink>
-            <NavLink to="/setup" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-              Store setup
-            </NavLink>
-            <NavLink to="/dashboard/catalog" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-              Catalog
-            </NavLink>
-            <NavLink to="/dashboard/orders" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-              Orders
-            </NavLink>
-            <NavLink to="/dashboard/orders" className="bf-dash-link">
-              Live Order Tracking
-            </NavLink>
-            <NavLink to="/dashboard/payments" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-              Payments
-            </NavLink>
-            <NavLink to="/dashboard/requests" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-              Requests
-            </NavLink>
-            <NavLink to="/dashboard/reports" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-              Reports
-            </NavLink>
-            <NavLink to="/dashboard/email" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-              Email Settings
-            </NavLink>
-            {me.role === "admin" && (
-              <NavLink to="/admin" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-                Admin
-              </NavLink>
+            {me.role === "admin" ? (
+              <>
+                <NavLink to="/admin?tab=dashboard" className="bf-dash-link">Dashboard</NavLink>
+                <NavLink to="/admin?tab=requests" className="bf-dash-link">Requests &amp; Approvals</NavLink>
+                <NavLink to="/admin?tab=reports" className="bf-dash-link">Platform Reports</NavLink>
+                <NavLink to="/admin?tab=catalog" className="bf-dash-link">Platform Catalog</NavLink>
+                <NavLink to="/demos" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Demo Bakeries
+                </NavLink>
+              </>
+            ) : (
+              <>
+                <NavLink to="/dashboard" end className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Dashboard
+                </NavLink>
+                <NavLink to="/setup" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Store setup
+                </NavLink>
+                <NavLink to="/dashboard/catalog" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Catalog
+                </NavLink>
+                <NavLink to="/dashboard/orders" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Orders
+                </NavLink>
+                <NavLink to="/dashboard/payments" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Payments
+                </NavLink>
+                <NavLink to="/dashboard/requests" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Requests
+                </NavLink>
+                <NavLink to="/dashboard/reports" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Reports
+                </NavLink>
+                <NavLink to="/dashboard/email" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Email Settings
+                </NavLink>
+                <NavLink to="/demos" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
+                  Demo bakeries
+                </NavLink>
+              </>
             )}
-            <NavLink to="/demos" className={({ isActive }) => `bf-dash-link${isActive ? " is-active" : ""}`}>
-              Demo bakeries
-            </NavLink>
           </nav>
 
           <div style={{ marginTop: "auto", paddingTop: "12px" }}>

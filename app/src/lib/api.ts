@@ -750,6 +750,49 @@ export async function fetchAdminSubscriptionPayments(): Promise<AdminSubscriptio
   return res.payments;
 }
 
+export interface AdminPlatformData {
+  users: Array<{ id: string; name: string; email: string; emailVerified: number; createdAt: string }>;
+  orders: Array<{
+    id: string;
+    reference: string;
+    guest_name: string;
+    total: number;
+    status: string;
+    method: string;
+    created_at: string;
+    bakery_name: string;
+  }>;
+  products: Array<{
+    id: string;
+    name: string;
+    active: number;
+    featured: number;
+    bakery_name: string;
+    bakery_slug: string;
+  }>;
+  emails: Array<{
+    id: string;
+    event_key: string;
+    recipient_email: string;
+    recipient_role: string;
+    subject: string;
+    status: string;
+    error_message: string | null;
+    created_at: string;
+  }>;
+  events: Array<{
+    id: string;
+    status: string;
+    actor: string;
+    occurred_at: string;
+    order_reference: string | null;
+  }>;
+}
+
+export async function fetchAdminPlatformData(): Promise<AdminPlatformData> {
+  return requestJson<AdminPlatformData>("/api/admin/platform-data");
+}
+
 export async function approveAdminSubscriptionPayment(id: string): Promise<void> {
   await requestJson(`/api/admin/subscription-payments/${id}/approve`, { method: "POST" });
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ApiRequestError,
   approveAdminSubscriptionPayment,
@@ -28,6 +28,12 @@ type PendingAction = {
 };
 
 export function AdminPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab");
+  const adminTab: "dashboard" | "requests" | "reports" | "catalog" =
+    rawTab === "requests" || rawTab === "reports" || rawTab === "catalog"
+      ? rawTab
+      : "dashboard";
   const [state, setState] = useState<AdminState>({ status: "loading" });
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -200,6 +206,112 @@ export function AdminPage() {
 
       {state.status === "ready" && (
         <div className="bf-grid" style={{ gap: "24px" }}>
+          <div
+            role="tablist"
+            aria-label="Super Admin sections"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "10px",
+              borderBottom: "1px solid var(--bf-border)",
+              paddingBottom: "12px",
+            }}
+          >
+            {(
+              [
+                { id: "dashboard", label: "Dashboard" },
+                { id: "requests", label: "Requests & Approvals" },
+                { id: "reports", label: "Platform Reports" },
+                { id: "catalog", label: "Platform Catalog" },
+              ] as const
+            ).map((tab) => {
+              const selected = adminTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={selected ? "bf-btn bf-btn-primary" : "bf-btn bf-btn-secondary"}
+                  onClick={() => setSearchParams({ tab: tab.id })}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {adminTab === "reports" && (
+            <div className="bf-card" style={{ display: "grid", gap: "16px" }}>
+              <div>
+                <p className="bf-eyebrow" style={{ marginBottom: "4px" }}>Platform Governance Metrics</p>
+                <h2 className="bf-h2" style={{ margin: 0 }}>Super Admin Platform Reports</h2>
+              </div>
+              <div className="bf-grid bf-grid-3">
+                <article className="bf-card">
+                  <span className="bf-badge">Registered Accounts</span>
+                  <p className="bf-price">{state.summary.usersCount}</p>
+                  <p className="bf-hint">Admins: {state.summary.adminsCount}</p>
+                </article>
+                <article className="bf-card">
+                  <span className="bf-badge">Bakery Statuses</span>
+                  <p className="bf-price">{state.summary.bakeriesCount}</p>
+                  <p className="bf-hint">
+                    Approved: {state.summary.approvedCount} &bull; Pending: {state.summary.pendingCount} &bull; Suspended: {state.summary.suspendedCount} &bull; Rejected: {state.summary.rejectedCount}
+                  </p>
+                </article>
+                <article className="bf-card">
+                  <span className="bf-badge">Subscription Activity</span>
+                  <p className="bf-price">{subPayments.length}</p>
+                  <p className="bf-hint">
+                    Verified/Approved:{" "}
+                    {subPayments.filter((p) => p.adminStatus === "approved").length}
+                  </p>
+                </article>
+              </div>
+            </div>
+          )}
+
+          {adminTab === "catalog" && (
+            <div className="bf-card" style={{ display: "grid", gap: "16px" }}>
+              <div>
+                <p className="bf-eyebrow" style={{ marginBottom: "4px" }}>Platform Storefronts</p>
+                <h2 className="bf-h2" style={{ margin: 0 }}>Platform Catalog Overview</h2>
+              </div>
+              <div style={{ overflowX: "auto" }}>
+                <table className="bf-table" style={{ width: "100%", borderCollapse: "collapse" }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: "left", padding: "8px" }}>Bakery</th>
+                      <th style={{ textAlign: "left", padding: "8px" }}>City</th>
+                      <th style={{ textAlign: "left", padding: "8px" }}>Plan</th>
+                      <th style={{ textAlign: "left", padding: "8px" }}>Status</th>
+                      <th style={{ textAlign: "left", padding: "8px" }}>Storefront</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.bakeries.map((b) => (
+                      <tr key={b.id} style={{ borderTop: "1px solid var(--bf-border)" }}>
+                        <td style={{ padding: "8px" }}><strong>{b.name}</strong></td>
+                        <td style={{ padding: "8px" }}>{b.city}</td>
+                        <td style={{ padding: "8px" }}>{b.plan.toUpperCase()}</td>
+                        <td style={{ padding: "8px" }}>{b.status.toUpperCase()}</td>
+                        <td style={{ padding: "8px" }}>
+                          {b.status === "approved" && b.published ? (
+                            <Link to={`/store/${b.slug}`} className="bf-link">View Store</Link>
+                          ) : (
+                            <span className="bf-hint">{b.published ? "Not approved" : "Unpublished"}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {adminTab === "dashboard" && (
           <div className="bf-grid bf-grid-3">
             <article className="bf-card">
               <span className="bf-badge">Registered accounts</span>
@@ -226,7 +338,9 @@ export function AdminPage() {
               <p className="bf-hint">Suspended stores stay hidden from public browsing.</p>
             </article>
           </div>
+          )}
 
+          {adminTab === "requests" && (
           <article className="bf-card" aria-labelledby="admin-stores-heading">
             <div
               style={{
@@ -455,8 +569,10 @@ export function AdminPage() {
               </div>
             )}
           </article>
+          )}
         </div>
       )}
+      {adminTab === "requests" && (
       <article className="bf-card" style={{ marginTop: "20px" }}>
         <h2 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>
           Subscription Payments (PayFast Pakistan)
@@ -567,6 +683,7 @@ export function AdminPage() {
           </div>
         )}
       </article>
+      )}
       {detailBakery && (() => {
         const latestPay = subPayments.find((p) => p.bakeryId === detailBakery.id) ?? null;
         return (

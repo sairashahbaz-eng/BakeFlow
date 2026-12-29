@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -26,7 +26,9 @@ import {
 } from "lucide-react";
 import type { PublicBakerySummary } from "../../shared/bakery.ts";
 import { PLAN_LIST, formatPkr, type PlanId } from "../../shared/plans.ts";
-import { CakeCanvas3D } from "../components/CakeCanvas3D.tsx";
+const CakeCanvas3D = lazy(() =>
+  import("../components/CakeCanvas3D.tsx").then((m) => ({ default: m.CakeCanvas3D }))
+);
 import { fetchPublicStores } from "../lib/api.ts";
 import { useAuth } from "../lib/auth-hook.ts";
 import {
@@ -239,10 +241,12 @@ export function HomePage() {
                 className={`bf-story-halo bf-story-halo--${activeTheme}`}
                 aria-hidden="true"
               />
-              <CakeCanvas3D
-                storyStateRef={storyStateRef}
-                reducedMotion={reducedMotion}
-              />
+              <Suspense fallback={null}>
+                <CakeCanvas3D
+                  storyStateRef={storyStateRef}
+                  reducedMotion={reducedMotion}
+                />
+              </Suspense>
 
               {/* Sleek Bottom Chapter Pill Bar (echoing reference video) */}
               <div

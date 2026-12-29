@@ -1652,6 +1652,38 @@ export function createApp() {
     return c.json({ ok: true, data: { payments } });
   });
 
+  app.get("/api/admin/platform-data", requireAdmin, async (c) => {
+    const [usersRes, ordersRes, productsRes, emailsRes, eventsRes] = await Promise.all([
+      c.env.DB.prepare(`SELECT id, name, email, emailVerified, createdAt FROM "user" ORDER BY createdAt DESC LIMIT 100`).all(),
+      c.env.DB.prepare(
+        `SELECT o.id, o.reference, o.guest_name, o.total, o.status, o.method, o.created_at, b.name AS bakery_name
+         FROM orders o JOIN bakeries b ON b.id = o.bakery_id ORDER BY o.created_at DESC LIMIT 100`
+      ).all(),
+      c.env.DB.prepare(
+        `SELECT p.id, p.name, p.active, p.featured, b.name AS bakery_name, b.slug AS bakery_slug
+         FROM products p JOIN bakeries b ON b.id = p.bakery_id ORDER BY p.created_at DESC LIMIT 100`
+      ).all(),
+      c.env.DB.prepare(
+        `SELECT id, event_key, recipient_email, recipient_role, subject, status, error_message, created_at
+         FROM email_deliveries ORDER BY created_at DESC LIMIT 100`
+      ).all(),
+      c.env.DB.prepare(
+        `SELECT e.id, e.status, e.actor, e.occurred_at, o.reference AS order_reference
+         FROM events e LEFT JOIN orders o ON o.id = e.order_id ORDER BY e.occurred_at DESC LIMIT 100`
+      ).all(),
+    ]);
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      data: {
+        users: usersRes.results ?? [],
+        orders: ordersRes.results ?? [],
+        products: productsRes.results ?? [],
+        emails: emailsRes.results ?? [],
+        events: eventsRes.results ?? [],
+      },
+    });
+  });
+
   app.post("/api/admin/subscription-payments/:id/approve", requireAdmin, async (c) => {
     const actor = c.get("actor")!;
     const paymentId = c.req.param("id");

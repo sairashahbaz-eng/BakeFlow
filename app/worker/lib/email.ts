@@ -143,7 +143,11 @@ export function buildBakeFlowEmailTemplate(input: {
       : "";
 
   const html = `<!doctype html>
-<html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  </head>
   <body style="margin:0;padding:24px;background:#fcf8f4;font-family:'DM Sans',Arial,sans-serif;color:#381e28;">
     <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #ebd8de;border-radius:16px;overflow:hidden;">
       <div style="background:#4b233d;color:#ffffff;padding:20px 24px;">
@@ -157,7 +161,7 @@ export function buildBakeFlowEmailTemplate(input: {
         ${actionHtml}
         <hr style="border:none;border-top:1px solid #ebd8de;margin:24px 0 14px;" />
         <p style="margin:0;font-size:12px;color:#7d5e69;">
-          ${escapeHtml(input.footerNote ?? "BakeFlow Support • Need help? Reply to your bakery contact or visit BakeFlow.")}
+          ${escapeHtml(input.footerNote ?? "BakeFlow Support | Need help? Reply to your bakery contact or visit BakeFlow.")}
         </p>
       </div>
     </div>
@@ -165,7 +169,7 @@ export function buildBakeFlowEmailTemplate(input: {
 </html>`;
 
   const text = [
-    `BakeFlow — ${roleLabel}`,
+    `BakeFlow - ${roleLabel}`,
     input.heading,
     "",
     input.greeting,
@@ -254,11 +258,18 @@ export async function sendBakeFlowEmail(
         return { ok: false, status: "failed" };
       }
 
+      const subjectBytes = new TextEncoder().encode(input.subject);
+      let subjectBin = "";
+      for (const b of subjectBytes) subjectBin += String.fromCharCode(b);
+      const encodedSubject = /[^\x20-\x7E]/.test(input.subject)
+        ? `=?UTF-8?B?${btoa(subjectBin)}?=`
+        : input.subject;
+
       const boundary = `bf_${crypto.randomUUID().replace(/-/g, "")}`;
       const mime = [
         `From: ${from}`,
         `To: ${recipient}`,
-        `Subject: ${input.subject}`,
+        `Subject: ${encodedSubject}`,
         "MIME-Version: 1.0",
         `Content-Type: multipart/alternative; boundary="${boundary}"`,
         "",

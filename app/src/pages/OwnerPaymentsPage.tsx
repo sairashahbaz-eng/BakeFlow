@@ -14,6 +14,70 @@ type State =
   | { status: "error"; message: string }
   | { status: "ready"; payments: PaymentRecord[] };
 
+function escapePdfText(text: string): string {
+  return text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+}
+
+function buildReceiptPdfBlob(p: PaymentRecord): Blob {
+  const ref = p.orderReference ?? p.orderId;
+  const lines = [
+    "BakeFlow Payment Receipt",
+    "----------------------------------------",
+    `Reference: ${ref}`,
+    `Payment ID: ${p.id}`,
+    `Method: ${p.method.toUpperCase()}`,
+    `Amount: ${formatPkr(p.amount)}`,
+    `Status: ${p.status.toUpperCase()}`,
+    `Generated: ${new Date().toISOString().slice(0, 19).replace("T", " ")} UTC`,
+  ];
+
+  const streamLines = [
+    "BT",
+    "/F1 16 Tf",
+    "50 750 Td",
+    `(${escapePdfText(lines[0])}) Tj`,
+    "/F1 11 Tf",
+    "0 -22 Td",
+    `(${escapePdfText(lines[1])}) Tj`,
+    ...lines.slice(2).flatMap((line) => ["0 -20 Td", `(${escapePdfText(line)}) Tj`]),
+    "ET",
+  ].join("\n");
+
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+    `4 0 obj\n<< /Length ${streamLines.length} >>\nstream\n${streamLines}\nendstream\nendobj\n`,
+    "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+  ];
+
+  let pdf = "%PDF-1.4\n";
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+  const xrefStart = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+
+  return new Blob([pdf], { type: "application/pdf" });
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function OwnerPaymentsPage() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [filter, setFilter] = useState("all");
@@ -78,6 +142,31 @@ export function OwnerPaymentsPage() {
       });
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleDownload(p: PaymentRecord) {
+    const ref = (p.orderReference ?? p.orderId).replace(/[^a-zA-Z0-9_-]/g, "-");
+    setFeedback(null);
+    try {
+      if (p.proofId) {
+        const res = await fetch(`/api/owner/media/${p.proofId}`, { credentials: "include" });
+        if (!res.ok) {
+          throw new Error("Could not download payment proof.");
+        }
+        const blob = await res.blob();
+        const mime = (res.headers.get("content-type") || blob.type || "").toLowerCase();
+        const ext = mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : "jpg";
+        triggerBlobDownload(blob, `BakeFlow-${ref}-Payment-Proof.${ext}`);
+      } else {
+        const pdfBlob = buildReceiptPdfBlob(p);
+        triggerBlobDownload(pdfBlob, `BakeFlow-${ref}-Receipt.pdf`);
+      }
+    } catch (err) {
+      setFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Download failed.",
+      });
     }
   }
 
@@ -158,26 +247,36 @@ export function OwnerPaymentsPage() {
                     style={{ maxWidth: "320px" }}
                   />
                 )}
-                {p.status === "pending" && (
-                  <div className="bf-actions">
-                    <button
-                      type="button"
-                      className="bf-btn bf-btn-primary"
-                      disabled={busy}
-                      onClick={() => void handleReview(p.id, "verify")}
-                    >
-                      Verify
-                    </button>
-                    <button
-                      type="button"
-                      className="bf-btn bf-btn-secondary"
-                      disabled={busy}
-                      onClick={() => void handleReview(p.id, "reject")}
-                    >
-                      Reject
-                    </button>
-                  </div>
-                )}
+                <div className="bf-actions">
+                  {p.status === "pending" && (
+                    <>
+                      <button
+                        type="button"
+                        className="bf-btn bf-btn-primary"
+                        disabled={busy}
+                        onClick={() => void handleReview(p.id, "verify")}
+                      >
+                        Verify
+                      </button>
+                      <button
+                        type="button"
+                        className="bf-btn bf-btn-secondary"
+                        disabled={busy}
+                        onClick={() => void handleReview(p.id, "reject")}
+                      >
+                        Reject
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="bf-btn bf-btn-secondary"
+                    disabled={busy}
+                    onClick={() => void handleDownload(p)}
+                  >
+                    Download
+                  </button>
+                </div>
               </article>
             ))
           )}

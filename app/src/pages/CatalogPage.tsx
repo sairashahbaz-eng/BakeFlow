@@ -4,7 +4,6 @@ import type {
   CategoryRecord,
   DeliveryAreaRecord,
   MediaRecord,
-  OwnerUploadKind,
   ProductRecord,
 } from "../../shared/catalog.ts";
 import { formatPkr } from "../../shared/plans.ts";
@@ -13,7 +12,6 @@ import {
   createOwnerArea,
   createOwnerCategory,
   createOwnerProduct,
-  deleteOwnerMediaFile,
   fetchOwnerAreas,
   fetchOwnerCategories,
   fetchOwnerDashboard,
@@ -54,11 +52,6 @@ export function CatalogPage() {
   // Delivery area form
   const [areaName, setAreaName] = useState("");
   const [areaFee, setAreaFee] = useState("250");
-
-  // Media upload form
-  const [uploadKind, setUploadKind] = useState<OwnerUploadKind>("product");
-  const [uploadCaption, setUploadCaption] = useState("");
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
 
   // Product form
   const [prodCategoryId, setProdCategoryId] = useState("");
@@ -231,54 +224,6 @@ export function CatalogPage() {
     }
   }
 
-  async function handleUploadMedia(e: FormEvent) {
-    e.preventDefault();
-    if (!uploadFile) {
-      setFeedback({ kind: "error", text: "Choose a JPEG, PNG, or WebP image file." });
-      return;
-    }
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const uploaded = await uploadOwnerMediaFile({
-        file: uploadFile,
-        kind: uploadKind,
-        caption: uploadCaption.trim() || undefined,
-      });
-      if (uploadKind === "product") {
-        setProdImageId(uploaded.id);
-      }
-      setUploadFile(null);
-      setUploadCaption("");
-      setFeedback({ kind: "success", text: "Image uploaded to private R2 storage." });
-      await reloadAll();
-    } catch (err) {
-      setFeedback({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Image upload failed.",
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDeleteMedia(mediaId: string) {
-    setBusy(true);
-    setFeedback(null);
-    try {
-      await deleteOwnerMediaFile(mediaId);
-      setFeedback({ kind: "success", text: "Media removed." });
-      await reloadAll();
-    } catch (err) {
-      setFeedback({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Could not delete media.",
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function handleAddProduct(e: FormEvent) {
     e.preventDefault();
     if (editingProductId) {
@@ -376,7 +321,7 @@ export function CatalogPage() {
         <div>
           <p className="bf-eyebrow">Owner catalog &amp; media</p>
           <h1 id="catalog-heading" className="bf-h1" style={{ marginBottom: 0 }}>
-            Menu, delivery areas &amp; R2 media
+            Menu &amp; delivery areas
           </h1>
         </div>
         <Link to="/dashboard" className="bf-btn bf-btn-secondary">
@@ -547,90 +492,6 @@ export function CatalogPage() {
             </article>
           </div>
 
-          {/* Media Uploads */}
-          <article className="bf-card">
-            <h2 style={{ margin: 0, fontSize: "1.25rem" }}>
-              Private R2 media (JPEG, PNG, WebP up to 3 MiB)
-            </h2>
-            <form className="bf-form" onSubmit={(e) => void handleUploadMedia(e)}>
-              <div className="bf-grid bf-grid-3">
-                <div className="bf-field">
-                  <label htmlFor="media-kind" className="bf-label">
-                    Purpose
-                  </label>
-                  <select
-                    id="media-kind"
-                    className="bf-input"
-                    value={uploadKind}
-                    disabled={busy}
-                    onChange={(e) => setUploadKind(e.target.value as OwnerUploadKind)}
-                  >
-                    <option value="product">Product photo</option>
-                    <option value="logo">Bakery logo</option>
-                    <option value="banner">Storefront banner</option>
-                    <option value="gallery">Gallery (Pro/Premium)</option>
-                  </select>
-                </div>
-
-                <div className="bf-field">
-                  <label htmlFor="media-file" className="bf-label">
-                    Image file
-                  </label>
-                  <input
-                    id="media-file"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="bf-file-input"
-                    disabled={busy}
-                    onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                  />
-                </div>
-
-                <div className="bf-field">
-                  <label htmlFor="media-caption" className="bf-label">
-                    Caption (optional)
-                  </label>
-                  <input
-                    id="media-caption"
-                    className="bf-input"
-                    value={uploadCaption}
-                    disabled={busy}
-                    onChange={(e) => setUploadCaption(e.target.value)}
-                  />
-                </div>
-              </div>
-              <button type="submit" className="bf-btn bf-btn-primary" disabled={busy}>
-                Upload image
-              </button>
-            </form>
-
-            {state.media.length > 0 && (
-              <div className="bf-grid bf-grid-3">
-                {state.media.map((m) => (
-                  <div key={m.id} className="bf-card" style={{ background: "var(--bf-paper)" }}>
-                    <img
-                      src={`/api/owner/media/${m.id}`}
-                      alt={m.caption || `${m.kind} upload`}
-                      className="bf-product-thumb"
-                    />
-                    <span className="bf-badge">{m.kind.toUpperCase()}</span>
-                    <p className="bf-hint">
-                      {Math.round(m.bytes / 1024)} KB &bull; <code className="bf-code">{m.id}</code>
-                    </p>
-                    <button
-                      type="button"
-                      className="bf-btn bf-btn-secondary"
-                      disabled={busy}
-                      onClick={() => void handleDeleteMedia(m.id)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </article>
-
           {/* Products */}
           <article className="bf-card">
             <h2 style={{ margin: 0, fontSize: "1.25rem" }}>Products &amp; variants</h2>
@@ -779,7 +640,7 @@ export function CatalogPage() {
                   )}
                 </div>
 
-                <div className="bf-field">
+                <div className="bf-field" style={{ alignSelf: "start" }}>
                   <label htmlFor="prod-desc" className="bf-label">
                     Description
                   </label>
